@@ -666,6 +666,7 @@ the default.
 | A published change does not show | Next.js and browser loading: wait about a minute (texts are cached for 60 seconds), then reload. Static builds: the deploy hook must be set, and the daily limit of 5 rebuilds may be reached. |
 | The browser console shows a CORS error for `/content/texts` | The website's domain is not set on its website source in Evolving Connect, or the site runs on another domain (for example a `*.pages.dev` preview). Add the domain or an extra allowed origin. |
 | Everything shows the defaults | Wrong API address or site key, the website source is disabled, or the API is down. `loadContent` logs a warning with the reason. |
+| `t is not a function` | Another variable named `t` hides the text function, often a loop such as `items.map((t) => ...)`. Rename that variable. |
 | A rich text shows HTML tags | Render rich texts with `dangerouslySetInnerHTML`, not as plain text. |
 
 ---
