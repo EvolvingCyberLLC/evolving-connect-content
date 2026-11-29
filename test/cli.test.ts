@@ -9,7 +9,7 @@ interface Received {
   method?: string;
   url?: string;
   token?: string;
-  body?: { keys: Array<Record<string, unknown>> };
+  body?: { keys: Array<Record<string, unknown>>; [field: string]: unknown };
 }
 
 let dir: string;
@@ -170,6 +170,64 @@ describe('connect-content sync', () => {
     const { io: cli, err } = io();
     expect(await run(['scan'], cli)).toBe(1);
     expect(err.join('\n')).toContain('connect-content.config.json is not valid JSON');
+  });
+
+  it('sends the built-in sections to hide when configured', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({ hideBuiltInSections: ['hero', 'hero'] }));
+    reply = { status: 200, body: { data: { active: 2, added: 2, hiddenSections: ['hero'] } } };
+    const { io: cli, out } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(0);
+    expect(received.body?.hiddenSections).toEqual(['hero']);
+    expect(out.join('\n')).toContain('Hidden from editors: hero.');
+  });
+
+  it('sends which built-in values to copy and reports the result', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({
+      hideBuiltInSections: ['hero'],
+      copyBuiltInValues: { 'hero.subtitle': 'home.hero.subtitle', 'hero.title': 'home.hero.title' },
+    }));
+    reply = {
+      status: 200,
+      body: { data: { active: 2, copiedValues: 1, skippedCopies: ['hero.title -> home.hero.title (en): too long'] } },
+    };
+    const { io: cli, out, err } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(0);
+    expect(received.body?.builtInCopies).toEqual({ 'hero.subtitle': 'home.hero.subtitle', 'hero.title': 'home.hero.title' });
+    expect(out.join('\n')).toContain('Copied 1 published value(s)');
+    expect(err.join('\n')).toContain('warning not copied: hero.title -> home.hero.title (en): too long');
+  });
+
+  it('refuses copies that cannot work', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({
+      hideBuiltInSections: ['hero'],
+      copyBuiltInValues: { 'about.body': 'home.hero.title', 'hero.subtitle': 'home.hero.missing', subtitle: 'home.hero.title' },
+    }));
+    const { io: cli, err } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(1);
+    expect(received.method).toBeUndefined();
+    const text = err.join('\n');
+    expect(text).toContain("'about.body': add 'about' to hideBuiltInSections to copy from it");
+    expect(text).toContain("'hero.subtitle' copies to 'home.hero.missing', which is not a t() text in the code");
+    expect(text).toContain("'subtitle' must be a built-in section and field");
+  });
+
+  it('does not send hiddenSections when the setting is absent', async () => {
+    const { io: cli } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+    expect(await run(['sync'], cli)).toBe(0);
+    expect(received.body).not.toHaveProperty('hiddenSections');
+    expect(received.body).not.toHaveProperty('builtInCopies');
+  });
+
+  it('refuses sections that cannot be hidden', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({ hideBuiltInSections: ['seo', 'heros'] }));
+    const { io: cli, err } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(1);
+    expect(received.method).toBeUndefined();
+    expect(err.join('\n')).toContain('hideBuiltInSections cannot contain seo, heros');
   });
 
   it('prints the request in a dry run', async () => {

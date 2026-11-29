@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fetchTexts } from './index.js';
-import { TEXT_TYPES } from './keys.js';
+import { HIDEABLE_SECTIONS, TEXT_TYPES } from './keys.js';
 import { scanFiles, type ScanIssue, type ScanResult } from './scan.js';
 
 const HELP = `connect-content: editable website texts from Evolving Connect
@@ -29,7 +29,9 @@ Environment:
 
 Config (optional): connect-content.config.json in the website folder
   { "apiUrl": "https://api.example.com", "siteKey": "main-website",
-    "include": ["src"], "exclude": ["stories"], "functions": ["t"] }
+    "include": ["src"], "exclude": ["stories"], "functions": ["t"],
+    "hideBuiltInSections": ["hero"],
+    "copyBuiltInValues": { "hero.subtitle": "home.hero.subtitle" } }
 `;
 
 interface Config {
@@ -40,6 +42,10 @@ interface Config {
   apiUrl?: string;
   siteKey?: string;
   locale?: string;
+  /** Built-in sections this website's code replaced; editors no longer see them. */
+  hideBuiltInSections?: string[];
+  /** Built-in field to the key that replaces it, such as "hero.subtitle": "home.hero.subtitle". */
+  copyBuiltInValues?: Record<string, string>;
 }
 
 interface Io {
@@ -181,6 +187,49 @@ async function sync(
     return 0;
   }
 
+  const config = readConfig(root);
+  const hidden = config.hideBuiltInSections;
+  if (hidden !== undefined) {
+    const unknown = Array.isArray(hidden)
+      ? hidden.filter((name) => !(HIDEABLE_SECTIONS as readonly string[]).includes(name))
+      : ['(not a list)'];
+    if (unknown.length) {
+      io.error(
+        `connect-content.config.json: hideBuiltInSections cannot contain ${unknown.join(', ')}. `
+          + `Use any of: ${HIDEABLE_SECTIONS.join(', ')}.`,
+      );
+      io.error('\nNothing was sent. Fix the problems above, then build again.');
+      return 1;
+    }
+  }
+
+  const copies = config.copyBuiltInValues;
+  if (copies !== undefined) {
+    const problems: string[] = [];
+    if (!copies || typeof copies !== 'object' || Array.isArray(copies)) {
+      problems.push('copyBuiltInValues must be an object such as { "hero.subtitle": "home.hero.subtitle" }');
+    } else {
+      const keys = new Set(result.texts.map((text) => text.key));
+      for (const [source, target] of Object.entries(copies)) {
+        const [section, field, ...rest] = source.split('.');
+        if (!section || !field || rest.length) {
+          problems.push(`'${source}' must be a built-in section and field, like hero.subtitle`);
+        } else if (!Array.isArray(hidden) || !hidden.includes(section)) {
+          problems.push(`'${source}': add '${section}' to hideBuiltInSections to copy from it`);
+        }
+        if (typeof target !== 'string' || !keys.has(target)) {
+          problems.push(`'${source}' copies to '${String(target)}', which is not a t() text in the code`);
+        }
+      }
+    }
+    if (problems.length) {
+      io.error(`connect-content.config.json: ${problems.length} problem(s) in copyBuiltInValues:`);
+      for (const problem of problems) io.error(`  ${problem}`);
+      io.error('\nNothing was sent. Fix the problems above, then build again.');
+      return 1;
+    }
+  }
+
   const body = {
     keys: result.texts.map((text) => ({
       key: text.key,
@@ -190,6 +239,9 @@ async function sync(
       maxLength: text.max,
       defaultValue: text.defaultValue,
     })),
+    // Only sent when configured, so removing the setting never un-hides sections by accident.
+    ...(hidden !== undefined ? { hiddenSections: [...new Set(hidden)] } : {}),
+    ...(copies !== undefined ? { builtInCopies: copies } : {}),
   };
   if (dryRun) {
     io.log(JSON.stringify(body, null, 2));
@@ -237,18 +289,27 @@ async function sync(
 
   const payload = (await response.json().catch(() => ({}))) as {
     message?: string;
-    data?: Record<string, number | string>;
+    data?: Record<string, unknown>;
   };
   if (!response.ok) {
     // An invalid token or invalid keys is always an error: retrying will not help.
     io.error(`Sync failed (${response.status}): ${payload.message ?? response.statusText}`);
     return 1;
   }
-  const d = payload.data ?? {};
+  const d = (payload.data ?? {}) as Record<string, unknown>;
   io.log(
     `Synced ${d.active ?? body.keys.length} text(s): ${d.added ?? 0} added, ${d.updated ?? 0} updated, `
       + `${d.reactivated ?? 0} back in use, ${d.markedUnused ?? 0} no longer used.`,
   );
+  if (Array.isArray(d.hiddenSections) && d.hiddenSections.length) {
+    io.log(`Hidden from editors: ${d.hiddenSections.join(', ')}.`);
+  }
+  if (typeof d.copiedValues === 'number' && d.copiedValues > 0) {
+    io.log(`Copied ${d.copiedValues} published value(s) from hidden sections into drafts. Review and publish them in the dashboard.`);
+  }
+  if (Array.isArray(d.skippedCopies)) {
+    for (const skipped of d.skippedCopies) io.error(`warning not copied: ${skipped}`);
+  }
   return 0;
 }
 

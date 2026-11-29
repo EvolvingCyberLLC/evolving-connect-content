@@ -22,6 +22,21 @@ export const TEXT_TYPES = {
 
 export type TextType = keyof typeof TEXT_TYPES;
 
+/**
+ * Built-in Evolving Connect sections a website can hide from editors once its code shows those
+ * texts with t() instead. SEO is edited in its own workspace and can never be hidden.
+ */
+export const HIDEABLE_SECTIONS = [
+  'branding',
+  'contact',
+  'social',
+  'hero',
+  'about',
+  'businessHours',
+  'announcement',
+  'footer',
+] as const;
+
 /** Returns null when the key is valid, else a short reason. */
 export function keyProblem(key: string): string | null {
   if (!key) return 'key is empty';

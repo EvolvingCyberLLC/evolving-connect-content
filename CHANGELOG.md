@@ -2,6 +2,17 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
+## 0.2.0 (2026-11-29)
+
+- New `hideBuiltInSections` setting in `connect-content.config.json`. Once a website shows texts
+  with `t()` instead of a built-in section (for example the homepage hero), list that section and
+  the dashboard stops showing it to editors. Its published content is still served, so a website
+  can fall back to it.
+- New `copyBuiltInValues` setting: maps built-in fields to the `t()` texts that replace them. In
+  the build that first hides a section, its published values are copied into those texts as
+  drafts. The build log reports what was copied and what was skipped.
+- Both need an Evolving Connect backend from 2026-11-29 or later; older backends ignore them.
+
 ## 0.1.1 (2026-11-29)
 
 - `scan` and `sync` ignore `t()` calls inside comments, so usage examples and commented-out

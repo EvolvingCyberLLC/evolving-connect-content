@@ -92,7 +92,7 @@ sections.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.1.1"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.2.0"
 }
 ```
 
@@ -159,17 +159,17 @@ The package is installed straight from GitHub. It is not on the npm registry.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.1.1"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.2.0"
 }
 ```
 
 or
 
 ```
-npm install github:EvolvingCyberLLC/evolving-connect-content#v0.1.1
+npm install github:EvolvingCyberLLC/evolving-connect-content#v0.2.0
 ```
 
-- **Always pin a version tag** (`#v0.1.1`). Without one, every build takes the latest code on
+- **Always pin a version tag** (`#v0.2.0`). Without one, every build takes the latest code on
   `main`, and a change there could break the website unannounced.
 - **To update**, change the tag, run `npm install`, run `npx connect-content scan`, and deploy.
   See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -553,7 +553,7 @@ For reference when explaining the workflow to editors:
    which is then published as usual.
 
 The built-in sections (branding, contact, footer, SEO and so on) remain under
-**Website settings**.
+**Website settings**, except those the website lists in `hideBuiltInSections`.
 
 ---
 
@@ -588,6 +588,19 @@ connect-content pull --out <file>    Save published texts as JSON for static bui
 
 Order of precedence: command-line flag, then environment variable, then config file.
 
+### Moving a built-in section into the code
+
+Websites that first used Evolving Connect's built-in sections (for example **Homepage hero**) can
+move those texts into `t()` without losing what editors published:
+
+1. Wrap the texts with `t()`. Until the new text is published, show the built-in value, then the
+   default, so the live site does not change.
+2. Add the section to `hideBuiltInSections` and map its fields in `copyBuiltInValues`.
+3. Deploy. Editors stop seeing the old section, and its published wording is waiting for them as
+   drafts in the new texts. They review and publish.
+
+Only hide a section once no page reads it any more.
+
 ### Config file
 
 Optional `connect-content.config.json` in the website folder:
@@ -599,7 +612,12 @@ Optional `connect-content.config.json` in the website folder:
   "locale": "en",
   "include": ["src"],
   "exclude": ["stories"],
-  "functions": ["t"]
+  "functions": ["t"],
+  "hideBuiltInSections": ["hero"],
+  "copyBuiltInValues": {
+    "hero.title": "home.hero.title",
+    "hero.subtitle": "home.hero.subtitle"
+  }
 }
 ```
 
@@ -608,6 +626,8 @@ Optional `connect-content.config.json` in the website folder:
 | `apiUrl`, `siteKey`, `locale` | Used when no flag or variable sets them. Not secret, so the file can be committed. | None |
 | `include` | Folders to scan | `src`, `app`, `pages`, `components`, `layouts`, `lib` (those that exist) |
 | `exclude` | Folder or file names to skip anywhere | Always skips `node_modules`, `dist`, `build`, `.next`, `.astro` and other build folders |
+| `hideBuiltInSections` | Built-in sections this website's code replaced with `t()` texts, such as `["hero"]`. Editors stop seeing them; their published content is still served, so the site can fall back to it. Any of `branding`, `contact`, `social`, `hero`, `about`, `businessHours`, `announcement`, `footer` (never `seo`). Leave a section out while any page still reads it. | None: nothing is hidden. Removing the setting leaves the last list in place; use `[]` to show everything again. |
+| `copyBuiltInValues` | For sections in `hideBuiltInSections`: which built-in field each `t()` text replaces, such as `{ "hero.subtitle": "home.hero.subtitle" }`. In the build that first hides a section, everything it has published is copied into those texts **as drafts**, so editors see the live wording where they now edit it. Nothing changes on the website until they publish. Texts that already have a value are never overwritten; values that do not fit (too long, invalid link) are skipped and listed in the build log. | None: nothing is copied. |
 | `functions` | Names of the text function | `["t"]`. Change it if the website already uses a `t()` from a translation library, for example `["ct"]`, and import ours under that name. |
 
 **Never put the sync token in this file.**
@@ -701,7 +721,7 @@ Other limits: 5,000 texts per website, 160 characters per key, 20,000 characters
 
 ```
 npm install
-npm test          # 34 tests: scanner, runtime, CLI against a fake server
+npm test          # 39 tests: scanner, runtime, CLI against a fake server
 npm run build     # compiles src/ to dist/
 ```
 
