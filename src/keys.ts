@@ -1,0 +1,41 @@
+// Mirrors ContentKeys in the Evolving Connect backend. Keep both in sync.
+
+export const MIN_SEGMENTS = 3;
+export const MAX_SEGMENTS = 8;
+export const MAX_KEY_LENGTH = 160;
+export const MAX_SECTION_LENGTH = 100;
+export const MAX_TEXT_LENGTH = 20_000;
+export const MAX_LABEL_LENGTH = 120;
+export const MAX_HELP_LENGTH = 500;
+
+const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/;
+
+/** Field types as the website code names them, and the backend type each maps to. */
+export const TEXT_TYPES = {
+  text: 'TEXT',
+  multiline: 'MULTILINE_TEXT',
+  rich: 'RICH_TEXT',
+  url: 'URL',
+  email: 'EMAIL',
+  phone: 'PHONE',
+} as const;
+
+export type TextType = keyof typeof TEXT_TYPES;
+
+/** Returns null when the key is valid, else a short reason. */
+export function keyProblem(key: string): string | null {
+  if (!key) return 'key is empty';
+  if (key.length > MAX_KEY_LENGTH) return `key is longer than ${MAX_KEY_LENGTH} characters`;
+  const segments = key.split('.');
+  if (segments.length < MIN_SEGMENTS) {
+    return `key needs at least ${MIN_SEGMENTS} parts, like page.section.field`;
+  }
+  if (segments.length > MAX_SEGMENTS) return `key has more than ${MAX_SEGMENTS} parts`;
+  if (!segments.every((segment) => SEGMENT.test(segment))) {
+    return "each part must start with a letter or digit and use only letters, digits, '_' or '-'";
+  }
+  if (key.lastIndexOf('.') > MAX_SECTION_LENGTH) {
+    return `section part is longer than ${MAX_SECTION_LENGTH} characters`;
+  }
+  return null;
+}
