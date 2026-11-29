@@ -92,7 +92,7 @@ sections.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.1.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.1.1"
 }
 ```
 
@@ -159,17 +159,17 @@ The package is installed straight from GitHub. It is not on the npm registry.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.1.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.1.1"
 }
 ```
 
 or
 
 ```
-npm install github:EvolvingCyberLLC/evolving-connect-content#v0.1.0
+npm install github:EvolvingCyberLLC/evolving-connect-content#v0.1.1
 ```
 
-- **Always pin a version tag** (`#v0.1.0`). Without one, every build takes the latest code on
+- **Always pin a version tag** (`#v0.1.1`). Without one, every build takes the latest code on
   `main`, and a change there could break the website unannounced.
 - **To update**, change the tag, run `npm install`, run `npx connect-content scan`, and deploy.
   See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -236,6 +236,10 @@ Editors cannot type HTML into `text` or `multiline` fields: any tags are removed
 3. **One key, one meaning.** The same key may be used in several places (for example a phone
    number in the header and footer), but always with the same default and options.
 4. **The default must fit its `max`.**
+
+Calls inside comments are ignored, so usage examples and commented-out code are not registered.
+This covers JSX `{/* */}` and HTML `<!-- -->` comments and `//` or `/* */` comments that start a
+line. A comment after code on the same line (`foo(); // t("a.b.c", "x")`) is still read.
 
 ---
 
@@ -696,7 +700,7 @@ Other limits: 5,000 texts per website, 160 characters per key, 20,000 characters
 
 ```
 npm install
-npm test          # 31 tests: scanner, runtime, CLI against a fake server
+npm test          # 34 tests: scanner, runtime, CLI against a fake server
 npm run build     # compiles src/ to dist/
 ```
 

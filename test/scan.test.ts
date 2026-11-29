@@ -98,6 +98,39 @@ const title = t("about.hero.title", "About us");
     expect(result.texts.map((text) => text.key)).toEqual(['about.hero.title', 'about.hero.body']);
   });
 
+  it('ignores examples and old code in comments', () => {
+    const result = scan(`
+/**
+ * Usage: t("docs.example.title", "Example")
+ */
+// t("old.hero.title", "Commented out")
+  /* t("old.hero.subtitle", "Also commented out") */
+export const Hero = () => (
+  <section>
+    {/* t("old.jsx.comment", "Hidden") */}
+    <h1>{t("home.hero.title", "Kept")}</h1>
+  </section>
+);`);
+    expect(result.texts.map((text) => [text.key, text.line])).toEqual([['home.hero.title', 10]]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('ignores HTML comments in Astro and Vue files', () => {
+    const result = scanSource('<!-- {t("old.astro.title", "Hidden")} -->\n<h1>{t("about.hero.title", "About")}</h1>', 'about.astro');
+    expect(result.texts.map((text) => text.key)).toEqual(['about.hero.title']);
+  });
+
+  it('keeps texts that contain comment-like characters', () => {
+    const result = scan(`
+<a href={t("home.cta.link", "https://example.com/path", { type: "url" })}>
+  {t("home.cta.note", "Files in src/**/*.js // not a comment")}
+</a>`);
+    expect(result.texts.map((text) => text.defaultValue)).toEqual([
+      'https://example.com/path',
+      'Files in src/**/*.js // not a comment',
+    ]);
+  });
+
   it('supports custom function names', () => {
     const result = scan('ct("home.hero.title", "Hi"); t("home.hero.other", "No")', ['ct']);
     expect(result.texts.map((text) => text.key)).toEqual(['home.hero.title']);

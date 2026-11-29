@@ -221,8 +221,28 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Replaces a match with spaces, keeping line breaks so line numbers stay right. */
+function blank(match: string): string {
+  return match.replace(/[^\n]/g, ' ');
+}
+
+/**
+ * Hides comments so examples and commented-out code are not registered. Only comments that
+ * are unambiguous without a full parser are removed: JSX and HTML comments, and block or line
+ * comments that start a line. A trailing `code // comment` is left alone, because finding it
+ * safely would need to know where strings and JSX text start.
+ */
+export function stripComments(source: string): string {
+  return source
+    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, blank)
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, blank)
+    .replace(/^[ \t]*\/\/.*$/gm, blank);
+}
+
 /** Reads every t("key", "default", { ...options }) call in one file's source. */
-export function scanSource(source: string, file: string, options: ScanOptions = {}): ScanResult {
+export function scanSource(rawSource: string, file: string, options: ScanOptions = {}): ScanResult {
+  const source = stripComments(rawSource);
   const names = (options.functions ?? ['t']).map(escapeRegExp).join('|');
   const call = new RegExp(`(?<![\\w$.])(?:${names})\\s*\\(`, 'g');
   const result: ScanResult = { texts: [], errors: [], warnings: [] };

@@ -1,6 +1,6 @@
 {
   "name": "@evolving-connect/content",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Editable website texts from Evolving Connect: t() for React, Next.js and Astro, plus a build CLI that registers keys.",
   "type": "module",
   "license": "UNLICENSED",

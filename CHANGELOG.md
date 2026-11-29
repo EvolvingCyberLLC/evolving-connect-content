@@ -2,6 +2,12 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
+## 0.1.1 (2026-11-29)
+
+- `scan` and `sync` ignore `t()` calls inside comments, so usage examples and commented-out
+  code are no longer registered. Skipped: JSX `{/* */}` and HTML `<!-- -->` comments, and
+  `//` or `/* */` comments that start a line.
+
 ## 0.1.0 (2026-11-29)
 
 First release.
