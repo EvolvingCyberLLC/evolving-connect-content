@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { run } from '../src/cli.js';
+import { orderTexts, run } from '../src/cli.js';
 
 interface Received {
   method?: string;
@@ -214,6 +214,20 @@ describe('connect-content sync', () => {
     expect(text).toContain("'subtitle' must be a built-in section and field");
   });
 
+  it('sends texts in the configured section order', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({ sectionOrder: ['home.hero'] }));
+    const { io: cli } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+    expect(await run(['sync'], cli)).toBe(0);
+    expect(received.body?.keys.map((key) => key.key)).toEqual(['home.hero.title', 'home.hero.subtitle']);
+  });
+
+  it('refuses a sectionOrder that is not a list of names', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({ sectionOrder: 'home.hero' }));
+    const { io: cli, err } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+    expect(await run(['sync'], cli)).toBe(1);
+    expect(err.join('\n')).toContain('sectionOrder must be a list of section names');
+  });
+
   it('does not send hiddenSections when the setting is absent', async () => {
     const { io: cli } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
     expect(await run(['sync'], cli)).toBe(0);
@@ -235,6 +249,42 @@ describe('connect-content sync', () => {
     expect(await run(['sync', '--dry-run'], cli)).toBe(0);
     expect(out.join('\n')).toContain('"key": "home.hero.title"');
     expect(received.method).toBeUndefined();
+  });
+});
+
+describe('orderTexts', () => {
+  const texts = [
+    { key: 'home.contact.phone' },
+    { key: 'home.hero.title' },
+    { key: 'home.trust.first' },
+    { key: 'home.hero.subtitle' },
+    { key: 'about.story.body' },
+    { key: 'home.contact.email' },
+  ];
+
+  it('puts listed sections first, in the listed order, keeping code order inside each', () => {
+    expect(orderTexts(texts, ['home.hero', 'home.trust']).map((text) => text.key)).toEqual([
+      'home.hero.title',
+      'home.hero.subtitle',
+      'home.trust.first',
+      'home.contact.phone',
+      'about.story.body',
+      'home.contact.email',
+    ]);
+  });
+
+  it('matches whole parts of a section name', () => {
+    expect(orderTexts(texts, ['about', 'home.contact']).map((text) => text.key).slice(0, 3)).toEqual([
+      'about.story.body',
+      'home.contact.phone',
+      'home.contact.email',
+    ]);
+    expect(orderTexts([{ key: 'home.heroCard.badge' }, { key: 'home.hero.title' }], ['home.hero']).map((t) => t.key))
+      .toEqual(['home.hero.title', 'home.heroCard.badge']);
+  });
+
+  it('keeps code order without a setting', () => {
+    expect(orderTexts(texts, undefined)).toBe(texts);
   });
 });
 

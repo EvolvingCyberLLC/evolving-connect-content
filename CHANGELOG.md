@@ -2,6 +2,12 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
+## 0.3.0 (2026-11-30)
+
+- New `sectionOrder` setting in `connect-content.config.json`: the order sections appear in the
+  dashboard. Without it, sections follow where their first `t()` appears in the code, which can
+  put a section read at the top of a component (for example contact details) before the hero.
+
 ## 0.2.0 (2026-11-29)
 
 - New `hideBuiltInSections` setting in `connect-content.config.json`. Once a website shows texts

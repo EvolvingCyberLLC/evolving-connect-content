@@ -92,7 +92,7 @@ sections.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.2.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.3.0"
 }
 ```
 
@@ -159,17 +159,17 @@ The package is installed straight from GitHub. It is not on the npm registry.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.2.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.3.0"
 }
 ```
 
 or
 
 ```
-npm install github:EvolvingCyberLLC/evolving-connect-content#v0.2.0
+npm install github:EvolvingCyberLLC/evolving-connect-content#v0.3.0
 ```
 
-- **Always pin a version tag** (`#v0.2.0`). Without one, every build takes the latest code on
+- **Always pin a version tag** (`#v0.3.0`). Without one, every build takes the latest code on
   `main`, and a change there could break the website unannounced.
 - **To update**, change the tag, run `npm install`, run `npx connect-content scan`, and deploy.
   See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -613,6 +613,7 @@ Optional `connect-content.config.json` in the website folder:
   "include": ["src"],
   "exclude": ["stories"],
   "functions": ["t"],
+  "sectionOrder": ["home.hero", "home.about", "home.contact"],
   "hideBuiltInSections": ["hero"],
   "copyBuiltInValues": {
     "hero.title": "home.hero.title",
@@ -628,6 +629,7 @@ Optional `connect-content.config.json` in the website folder:
 | `exclude` | Folder or file names to skip anywhere | Always skips `node_modules`, `dist`, `build`, `.next`, `.astro` and other build folders |
 | `hideBuiltInSections` | Built-in sections this website's code replaced with `t()` texts, such as `["hero"]`. Editors stop seeing them; their published content is still served, so the site can fall back to it. Any of `branding`, `contact`, `social`, `hero`, `about`, `businessHours`, `announcement`, `footer` (never `seo`). Leave a section out while any page still reads it. | None: nothing is hidden. Removing the setting leaves the last list in place; use `[]` to show everything again. |
 | `copyBuiltInValues` | For sections in `hideBuiltInSections`: which built-in field each `t()` text replaces, such as `{ "hero.subtitle": "home.hero.subtitle" }`. In the build that first hides a section, everything it has published is copied into those texts **as drafts**, so editors see the live wording where they now edit it. Nothing changes on the website until they publish. Texts that already have a value are never overwritten; values that do not fit (too long, invalid link) are skipped and listed in the build log. | None: nothing is copied. |
+| `sectionOrder` | Sections in the order editors should see them, such as `["home.hero", "home.about", "home.contact"]`. An entry also matches the sections below it (`"home"` matches `home.hero`). Unlisted sections follow in code order. | Code order: where each section's first `t()` appears. |
 | `functions` | Names of the text function | `["t"]`. Change it if the website already uses a `t()` from a translation library, for example `["ct"]`, and import ours under that name. |
 
 **Never put the sync token in this file.**
@@ -721,7 +723,7 @@ Other limits: 5,000 texts per website, 160 characters per key, 20,000 characters
 
 ```
 npm install
-npm test          # 39 tests: scanner, runtime, CLI against a fake server
+npm test          # 44 tests: scanner, runtime, CLI against a fake server
 npm run build     # compiles src/ to dist/
 ```
 

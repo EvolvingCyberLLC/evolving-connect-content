@@ -46,6 +46,30 @@ interface Config {
   hideBuiltInSections?: string[];
   /** Built-in field to the key that replaces it, such as "hero.subtitle": "home.hero.subtitle". */
   copyBuiltInValues?: Record<string, string>;
+  /**
+   * Sections in the order editors should see them, such as ["home.hero", "home.about"]. An
+   * entry also matches the sections below it ("home" matches "home.hero"). Sections not listed
+   * follow in the order they appear in the code.
+   */
+  sectionOrder?: string[];
+}
+
+function sectionOf(key: string): string {
+  return key.slice(0, key.lastIndexOf('.'));
+}
+
+/** Sorts texts by the configured section order, keeping code order otherwise. */
+export function orderTexts<T extends { key: string }>(texts: T[], sectionOrder: string[] | undefined): T[] {
+  if (!sectionOrder?.length) return texts;
+  const rank = (key: string) => {
+    const section = sectionOf(key);
+    const index = sectionOrder.findIndex((entry) => section === entry || section.startsWith(`${entry}.`));
+    return index === -1 ? sectionOrder.length : index;
+  };
+  return texts
+    .map((text, position) => ({ text, position, rank: rank(text.key) }))
+    .sort((a, b) => a.rank - b.rank || a.position - b.position)
+    .map(({ text }) => text);
 }
 
 interface Io {
@@ -230,8 +254,15 @@ async function sync(
     }
   }
 
+  const order = config.sectionOrder;
+  if (order !== undefined && (!Array.isArray(order) || order.some((entry) => typeof entry !== 'string' || !entry))) {
+    io.error('connect-content.config.json: sectionOrder must be a list of section names, such as ["home.hero", "home.about"].');
+    io.error('\nNothing was sent. Fix the problems above, then build again.');
+    return 1;
+  }
+
   const body = {
-    keys: result.texts.map((text) => ({
+    keys: orderTexts(result.texts, order).map((text) => ({
       key: text.key,
       type: TEXT_TYPES[text.type],
       label: text.label,
