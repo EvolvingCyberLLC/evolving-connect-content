@@ -379,7 +379,7 @@ const { t } = await loadContent();
 Because texts are baked into the pages, **publishing must trigger a rebuild**. Add the host's
 deploy hook in Evolving Connect under **Blog › Deploys** (see
 [Hosting and deploys](#hosting-and-deploys)). Deploy hooks
-are capped at 5 rebuilds per website per day; publishes after that go live with the next day's
+are capped at 10 rebuilds per website per day; publishes after that go live with the next day's
 first rebuild.
 
 In server mode (SSR), call `loadContent()` in each page. Texts are then live within about a
@@ -695,7 +695,7 @@ the default.
 | `... is also used in file:line with a different default text or options` | The same key appears twice with different defaults. Make them identical, or give one a different key. |
 | `warning ... key is not a string literal` | `t()` was called with a variable or template. That text cannot be edited; write the key out. |
 | A text is not in the dashboard | Its file is outside the scanned folders (set `include`), the build did not run the sync, or the sync was skipped (check the build log). |
-| A published change does not show | Next.js and browser loading: wait about a minute (texts are cached for 60 seconds), then reload. Static builds: the deploy hook must be set, and the daily limit of 5 rebuilds may be reached. |
+| A published change does not show | Next.js and browser loading: wait about a minute (texts are cached for 60 seconds), then reload. Static builds: the deploy hook must be set, and the daily limit of 10 rebuilds may be reached. |
 | The browser console shows a CORS error for `/content/texts` | The website's domain is not set on its website source in Evolving Connect, or the site runs on another domain (for example a `*.pages.dev` preview). Add the domain or an extra allowed origin. |
 | Everything shows the defaults | Wrong API address or site key, the website source is disabled, or the API is down. `loadContent` logs a warning with the reason. |
 | `t is not a function` | Another variable named `t` hides the text function, often a loop such as `items.map((t) => ...)`. Rename that variable. `scan` and `sync` warn about list callbacks like this in files that use `t()`. |
