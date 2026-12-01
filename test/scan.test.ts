@@ -157,3 +157,36 @@ describe('mergeResults', () => {
     }]);
   });
 });
+
+describe('a list callback that hides t', () => {
+  it('warns for the usual shapes', () => {
+    const result = scan(`t("home.list.title", "List");
+const a = items.map((t) => <li>{t.title}</li>);
+const b = items.forEach(t => console.log(t));
+const c = items.filter((t, index) => index > 0);
+const d = items.reduce((sum, t) => sum + t.count, 0);
+const e = items.map(function (t) { return t; });
+const f = items.map((t: Item) => t.id);`);
+    expect(result.warnings.map((warning) => warning.line)).toEqual([2, 3, 4, 5, 6, 7]);
+    expect(result.warnings[0].message).toContain('"t is not a function"');
+  });
+
+  it('leaves other names and the text function alone', () => {
+    const result = scan(`
+const t = useT();
+const a = items.map((item) => <li>{t("home.list.item", "Item")}</li>);
+const b = items.map((text) => text);
+const helper = (t) => t("home.hero.title", "Welcome");`);
+    expect(result.warnings).toEqual([]);
+    expect(result.texts.map((text) => text.key)).toEqual(['home.list.item', 'home.hero.title']);
+  });
+
+  it('checks custom function names', () => {
+    const result = scan('tr("home.list.title", "List"); rows.map((tr) => tr)', ['tr']);
+    expect(result.warnings).toHaveLength(1);
+  });
+
+  it('ignores files that never call the text function', () => {
+    expect(scan('const found = treatments.find(t => t.id === id);').warnings).toEqual([]);
+  });
+});

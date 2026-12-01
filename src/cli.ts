@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fetchTexts } from './index.js';
-import { HIDEABLE_SECTIONS, TEXT_TYPES } from './keys.js';
+import { HIDEABLE_SECTIONS, keyProblem, TEXT_TYPES } from './keys.js';
 import { scanFiles, type ScanIssue, type ScanResult } from './scan.js';
 
 const HELP = `connect-content: editable website texts from Evolving Connect
@@ -31,7 +31,9 @@ Config (optional): connect-content.config.json in the website folder
   { "apiUrl": "https://api.example.com", "siteKey": "main-website",
     "include": ["src"], "exclude": ["stories"], "functions": ["t"],
     "hideBuiltInSections": ["hero"],
-    "copyBuiltInValues": { "hero.subtitle": "home.hero.subtitle" } }
+    "copyBuiltInValues": { "hero.subtitle": "home.hero.subtitle" },
+    "renamedKeys": { "home.contact.email": "shared.contact.email" },
+    "rebuildOnPublish": false }
 `;
 
 interface Config {
@@ -52,6 +54,43 @@ interface Config {
    * follow in the order they appear in the code.
    */
   sectionOrder?: string[];
+  /**
+   * Keys the code renamed or moved, old key to new key. The wording editors gave the old key is
+   * copied into the new key as a draft, once, so it is not lost.
+   */
+  renamedKeys?: Record<string, string>;
+  /**
+   * False when the website shows published texts without a rebuild (it reads them in the browser
+   * or on the server). Publishing texts then does not use one of the website's daily deploys.
+   */
+  rebuildOnPublish?: boolean;
+}
+
+const NOTHING_SENT = '\nNothing was sent. Fix the problems above, then build again.';
+
+/** Problems with renamedKeys, checked before anything is sent. */
+export function renamedKeysProblems(renames: unknown, codeKeys: Set<string>): string[] {
+  if (!renames || typeof renames !== 'object' || Array.isArray(renames)) {
+    return ['renamedKeys must be an object such as { "home.contact.email": "shared.contact.email" }'];
+  }
+  const problems: string[] = [];
+  const targets = new Set<string>();
+  for (const [from, to] of Object.entries(renames as Record<string, unknown>)) {
+    const problem = keyProblem(from);
+    if (problem) {
+      problems.push(`'${from}': ${problem}`);
+      continue;
+    }
+    if (codeKeys.has(from)) problems.push(`'${from}' is still a t() text in the code, so it was not renamed`);
+    if (typeof to !== 'string' || !codeKeys.has(to)) {
+      problems.push(`'${from}' is renamed to '${String(to)}', which is not a t() text in the code`);
+    } else if (targets.has(to)) {
+      problems.push(`more than one key is renamed to '${to}'`);
+    } else {
+      targets.add(to);
+    }
+  }
+  return problems;
 }
 
 function sectionOf(key: string): string {
@@ -203,7 +242,7 @@ async function sync(
   const result = scanRoot(root);
   report(result, io);
   if (result.errors.length) {
-    io.error('\nNothing was sent. Fix the problems above, then build again.');
+    io.error(NOTHING_SENT);
     return 1;
   }
   if (!result.texts.length) {
@@ -222,7 +261,7 @@ async function sync(
         `connect-content.config.json: hideBuiltInSections cannot contain ${unknown.join(', ')}. `
           + `Use any of: ${HIDEABLE_SECTIONS.join(', ')}.`,
       );
-      io.error('\nNothing was sent. Fix the problems above, then build again.');
+      io.error(NOTHING_SENT);
       return 1;
     }
   }
@@ -249,7 +288,7 @@ async function sync(
     if (problems.length) {
       io.error(`connect-content.config.json: ${problems.length} problem(s) in copyBuiltInValues:`);
       for (const problem of problems) io.error(`  ${problem}`);
-      io.error('\nNothing was sent. Fix the problems above, then build again.');
+      io.error(NOTHING_SENT);
       return 1;
     }
   }
@@ -257,7 +296,25 @@ async function sync(
   const order = config.sectionOrder;
   if (order !== undefined && (!Array.isArray(order) || order.some((entry) => typeof entry !== 'string' || !entry))) {
     io.error('connect-content.config.json: sectionOrder must be a list of section names, such as ["home.hero", "home.about"].');
-    io.error('\nNothing was sent. Fix the problems above, then build again.');
+    io.error(NOTHING_SENT);
+    return 1;
+  }
+
+  const renames = config.renamedKeys;
+  if (renames !== undefined) {
+    const problems = renamedKeysProblems(renames, new Set(result.texts.map((text) => text.key)));
+    if (problems.length) {
+      io.error(`connect-content.config.json: ${problems.length} problem(s) in renamedKeys:`);
+      for (const problem of problems) io.error(`  ${problem}`);
+      io.error(NOTHING_SENT);
+      return 1;
+    }
+  }
+
+  const rebuild = config.rebuildOnPublish;
+  if (rebuild !== undefined && typeof rebuild !== 'boolean') {
+    io.error('connect-content.config.json: rebuildOnPublish must be true or false.');
+    io.error(NOTHING_SENT);
     return 1;
   }
 
@@ -273,6 +330,8 @@ async function sync(
     // Only sent when configured, so removing the setting never un-hides sections by accident.
     ...(hidden !== undefined ? { hiddenSections: [...new Set(hidden)] } : {}),
     ...(copies !== undefined ? { builtInCopies: copies } : {}),
+    ...(renames !== undefined ? { renamedKeys: renames } : {}),
+    ...(rebuild !== undefined ? { rebuildOnPublish: rebuild } : {}),
   };
   if (dryRun) {
     io.log(JSON.stringify(body, null, 2));
@@ -341,6 +400,26 @@ async function sync(
   if (Array.isArray(d.skippedCopies)) {
     for (const skipped of d.skippedCopies) io.error(`warning not copied: ${skipped}`);
   }
+  if (typeof d.renamedValues === 'number' && d.renamedValues > 0) {
+    io.log(`Copied ${d.renamedValues} text(s) from renamed keys into drafts. Review and publish them in the dashboard.`);
+  }
+  if (Array.isArray(d.skippedRenames)) {
+    for (const skipped of d.skippedRenames) io.error(`warning not copied: ${skipped}`);
+  }
+  if (Array.isArray(d.unusedWithPublishedValues) && d.unusedWithPublishedValues.length) {
+    const keys = d.unusedWithPublishedValues as string[];
+    io.error(
+      `warning ${keys.length} text(s) removed from the code still have published wording, which the website `
+        + `no longer shows: ${keys.join(', ')}.`,
+    );
+    io.error(
+      '  If a key was renamed or moved, list it in renamedKeys in connect-content.config.json, for example '
+        + `{ "renamedKeys": { "${keys[0]}": "<new key>" } }, and build again to copy its wording.`,
+    );
+  }
+  if (d.rebuildOnPublish === false) {
+    io.log('Publishing texts does not rebuild the website (rebuildOnPublish: false).');
+  }
   return 0;
 }
 
@@ -365,7 +444,7 @@ async function pull(
     io.log(`Saved ${Object.keys(texts).length} published text(s) to ${out}.`);
     return 0;
   } catch (error) {
-    const message = `Could not load published texts: ${(error as Error).message}`;
+    const message = `Could not load published texts: ${(error as Error).message.replace(/\.+$/, '')}`;
     if (required) {
       io.error(message);
       return 1;

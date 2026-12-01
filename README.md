@@ -92,7 +92,7 @@ sections.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.3.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.4.0"
 }
 ```
 
@@ -159,17 +159,17 @@ The package is installed straight from GitHub. It is not on the npm registry.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.3.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.4.0"
 }
 ```
 
 or
 
 ```
-npm install github:EvolvingCyberLLC/evolving-connect-content#v0.3.0
+npm install github:EvolvingCyberLLC/evolving-connect-content#v0.4.0
 ```
 
-- **Always pin a version tag** (`#v0.3.0`). Without one, every build takes the latest code on
+- **Always pin a version tag** (`#v0.4.0`). Without one, every build takes the latest code on
   `main`, and a change there could break the website unannounced.
 - **To update**, change the tag, run `npm install`, run `npx connect-content scan`, and deploy.
   See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -493,6 +493,11 @@ runs, it needs the [variables from the quick start](#quick-start).
    a hook and paste it into Evolving Connect under **Blog › Deploys** for that website. Publishing
    website texts uses the same hook, so the site rebuilds after every publish.
 
+   A website that shows its texts without a rebuild (Next.js, Vite Option B, the website template)
+   sets `"rebuildOnPublish": false` in `connect-content.config.json`. Publishing texts then keeps
+   the website's daily rebuilds (5 per day, shared with the blog) for the changes that need them.
+   Built-in sections and SEO still rebuild.
+
 ### Vercel and Netlify
 
 Same as Cloudflare: put `connect-content sync` in the build script, add the token as a sensitive
@@ -528,7 +533,7 @@ Developers do not need the token. Without it, `sync` checks the texts locally, p
 | Change a default text | The dashboard shows the new default. Edited texts are kept: an edit always wins over the default. |
 | Change `label`, `help` or `max` | Updated on the next sync. |
 | Remove a `t()` call | The key becomes **no longer used**: hidden from editors, but its edited text is kept. If the key comes back, its text comes back with it. |
-| **Rename a key** | Treated as removing the old key and adding a new one. **The edited text stays on the old key**, and the new key starts from its default. Avoid renaming keys that editors have changed. |
+| **Rename or move a key** | Treated as removing the old key and adding a new one. **The edited text stays on the old key**, and the new key starts from its default. List the rename in `renamedKeys` (`{ "home.contact.email": "shared.contact.email" }`) and the next sync copies the old wording into the new key as a draft for editors to publish. Without it, the build log warns about every removed key that still has published wording. |
 | Change `type` of a key that was never edited | Allowed. |
 | Change `type` of a key that was edited | **Refused** with an error, because the edited text might not fit the new type. Use a new key instead. |
 | A mistake (bad key, duplicate with different default, ...) | The sync sends **nothing** and fails the build, listing every problem. The website keeps its previous texts. |
@@ -618,7 +623,9 @@ Optional `connect-content.config.json` in the website folder:
   "copyBuiltInValues": {
     "hero.title": "home.hero.title",
     "hero.subtitle": "home.hero.subtitle"
-  }
+  },
+  "renamedKeys": { "home.contact.email": "shared.contact.email" },
+  "rebuildOnPublish": false
 }
 ```
 
@@ -629,6 +636,8 @@ Optional `connect-content.config.json` in the website folder:
 | `exclude` | Folder or file names to skip anywhere | Always skips `node_modules`, `dist`, `build`, `.next`, `.astro` and other build folders |
 | `hideBuiltInSections` | Built-in sections this website's code replaced with `t()` texts, such as `["hero"]`. Editors stop seeing them; their published content is still served, so the site can fall back to it. Any of `branding`, `contact`, `social`, `hero`, `about`, `businessHours`, `announcement`, `footer` (never `seo`). Leave a section out while any page still reads it. | None: nothing is hidden. Removing the setting leaves the last list in place; use `[]` to show everything again. |
 | `copyBuiltInValues` | For sections in `hideBuiltInSections`: which built-in field each `t()` text replaces, such as `{ "hero.subtitle": "home.hero.subtitle" }`. In the build that first hides a section, everything it has published is copied into those texts **as drafts**, so editors see the live wording where they now edit it. Nothing changes on the website until they publish. Texts that already have a value are never overwritten; values that do not fit (too long, invalid link) are skipped and listed in the build log. | None: nothing is copied. |
+| `renamedKeys` | Keys the code renamed or moved, old key to new key, such as `{ "home.contact.email": "shared.contact.email" }`. The old key's wording (published, else draft) is copied into the new key **as a draft**, once: a new key that already has a value is never overwritten, so the entry can stay in the file. The old key must no longer be in the code and the new one must be. | None: nothing is copied. |
+| `rebuildOnPublish` | `false` when the website shows published texts without a rebuild (Next.js, browser loading). Publishing texts then does not fire the deploy hook. Built-in sections and SEO still do. | Unchanged; a website that never set it rebuilds on every publish. |
 | `sectionOrder` | Sections in the order editors should see them, such as `["home.hero", "home.about", "home.contact"]`. An entry also matches the sections below it (`"home"` matches `home.hero`). Unlisted sections follow in code order. | Code order: where each section's first `t()` appears. |
 | `functions` | Names of the text function | `["t"]`. Change it if the website already uses a `t()` from a translation library, for example `["ct"]`, and import ours under that name. |
 
@@ -680,7 +689,8 @@ the default.
 | Symptom | Cause and fix |
 | --- | --- |
 | Build log: `Skipping sync: CONNECT_CONTENT_SYNC_TOKEN not set.` | The token variable is missing in the host, or not available to this environment (Production vs Preview). Add it as a secret. |
-| `Sync failed (401): Invalid website content sync token.` | Wrong token, a revoked or replaced token, or a token from another website. Create a new one under **Website code sync** and update the host's secret. |
+| `Sync failed (401): Invalid website content sync token.` | Wrong token, a revoked or replaced token, or a token from another website. Create a new one under **Website code sync** and update the host's secret. Older Evolving Connect servers word it `Invalid email or password`; it means the same. The build stops here until the secret is fixed. |
+| `warning N text(s) removed from the code still have published wording` | Keys left the code while editors had published wording for them, usually a rename. Add them to `renamedKeys` and build again to copy the wording into the new keys. |
 | `Sync rejected, nothing was changed. N problem(s): ...` | Evolving Connect refused some keys. The message lists each one; fix them and build again. Run `npx connect-content scan` locally to see the same checks. |
 | `... is also used in file:line with a different default text or options` | The same key appears twice with different defaults. Make them identical, or give one a different key. |
 | `warning ... key is not a string literal` | `t()` was called with a variable or template. That text cannot be edited; write the key out. |
@@ -688,7 +698,7 @@ the default.
 | A published change does not show | Next.js and browser loading: wait about a minute (texts are cached for 60 seconds), then reload. Static builds: the deploy hook must be set, and the daily limit of 5 rebuilds may be reached. |
 | The browser console shows a CORS error for `/content/texts` | The website's domain is not set on its website source in Evolving Connect, or the site runs on another domain (for example a `*.pages.dev` preview). Add the domain or an extra allowed origin. |
 | Everything shows the defaults | Wrong API address or site key, the website source is disabled, or the API is down. `loadContent` logs a warning with the reason. |
-| `t is not a function` | Another variable named `t` hides the text function, often a loop such as `items.map((t) => ...)`. Rename that variable. |
+| `t is not a function` | Another variable named `t` hides the text function, often a loop such as `items.map((t) => ...)`. Rename that variable. `scan` and `sync` warn about list callbacks like this in files that use `t()`. |
 | A rich text shows HTML tags | Render rich texts with `dangerouslySetInnerHTML`, not as plain text. |
 
 ---

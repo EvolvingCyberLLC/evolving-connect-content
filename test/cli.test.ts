@@ -244,6 +244,71 @@ describe('connect-content sync', () => {
     expect(err.join('\n')).toContain('hideBuiltInSections cannot contain seo, heros');
   });
 
+  it('sends renamed keys and reports the copied wording', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({
+      renamedKeys: { 'home.intro.title': 'home.hero.title' },
+    }));
+    reply = { status: 200, body: { data: { active: 2, renamedValues: 1 } } };
+    const { io: cli, out } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(0);
+    expect(received.body?.renamedKeys).toEqual({ 'home.intro.title': 'home.hero.title' });
+    expect(out.join('\n')).toContain('Copied 1 text(s) from renamed keys into drafts');
+  });
+
+  it('refuses renames that cannot work', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({
+      renamedKeys: {
+        'home.hero.title': 'home.hero.subtitle',
+        'home.intro.title': 'home.hero.missing',
+        intro: 'home.hero.title',
+      },
+    }));
+    const { io: cli, err } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(1);
+    expect(received.method).toBeUndefined();
+    const text = err.join('\n');
+    expect(text).toContain("'home.hero.title' is still a t() text in the code, so it was not renamed");
+    expect(text).toContain("'home.intro.title' is renamed to 'home.hero.missing', which is not a t() text in the code");
+    expect(text).toContain("'intro': key needs at least 3 parts");
+  });
+
+  it('warns about removed texts that still have published wording', async () => {
+    reply = { status: 200, body: { data: { active: 2, markedUnused: 1, unusedWithPublishedValues: ['home.contact.email'] } } };
+    const { io: cli, err } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+
+    expect(await run(['sync'], cli)).toBe(0);
+    const text = err.join('\n');
+    expect(text).toContain('1 text(s) removed from the code still have published wording');
+    expect(text).toContain('home.contact.email');
+    expect(text).toContain('"renamedKeys": { "home.contact.email": "<new key>" }');
+  });
+
+  it('sends rebuildOnPublish when set, and refuses anything but true or false', async () => {
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({ rebuildOnPublish: false }));
+    reply = { status: 200, body: { data: { active: 2, rebuildOnPublish: false } } };
+    const env = { CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' };
+    const first = io(env);
+    expect(await run(['sync'], first.io)).toBe(0);
+    expect(received.body?.rebuildOnPublish).toBe(false);
+    expect(first.out.join('\n')).toContain('Publishing texts does not rebuild the website');
+
+    writeFileSync(join(dir, 'connect-content.config.json'), JSON.stringify({ rebuildOnPublish: 'no' }));
+    received = {};
+    const second = io(env);
+    expect(await run(['sync'], second.io)).toBe(1);
+    expect(received.method).toBeUndefined();
+    expect(second.err.join('\n')).toContain('rebuildOnPublish must be true or false');
+  });
+
+  it('does not send renamedKeys or rebuildOnPublish when they are absent', async () => {
+    const { io: cli } = io({ CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme', CONNECT_CONTENT_SYNC_TOKEN: 'ecs_secret' });
+    expect(await run(['sync'], cli)).toBe(0);
+    expect(received.body).not.toHaveProperty('renamedKeys');
+    expect(received.body).not.toHaveProperty('rebuildOnPublish');
+  });
+
   it('prints the request in a dry run', async () => {
     const { io: cli, out } = io();
     expect(await run(['sync', '--dry-run'], cli)).toBe(0);
@@ -312,5 +377,14 @@ describe('connect-content pull', () => {
     expect(readFileSync(join(dir, 'texts.json'), 'utf8')).toContain('Earlier');
 
     expect(await run(['pull', '--out', 'texts.json', '--required'], io(env).io)).toBe(1);
+  });
+
+  it('explains a missing API address in one clean sentence', async () => {
+    const { io: cli, err } = io({ CONNECT_SITE_KEY: 'acme' });
+
+    expect(await run(['pull', '--out', 'texts.json'], cli)).toBe(0);
+    const text = err.join('\n');
+    expect(text).toContain('set CONNECT_API_URL or pass apiUrl. Wrote an empty texts.json');
+    expect(text).not.toContain('..');
   });
 });

@@ -2,6 +2,20 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
+## 0.4.0 (2026-12-01)
+
+- New `renamedKeys` setting: old key to new key. When code renames or moves a text, the sync
+  copies the wording editors gave the old key into the new key as a draft, so it is not lost.
+- `sync` warns when keys leave the code while they still have published wording, the usual sign
+  of a rename, and shows the `renamedKeys` entry to add.
+- New `rebuildOnPublish` setting. Websites that show texts without a rebuild (Next.js, browser
+  loading) set it to `false`, so publishing texts does not use one of their daily rebuilds.
+- `scan` and `sync` warn about list callbacks that hide the text function, such as
+  `items.map((t) => ...)`, in files that call `t()`.
+- `pull` no longer ends its "API URL is missing" warning with two periods.
+- `renamedKeys` and `rebuildOnPublish` need an Evolving Connect backend from 2026-12-01 or later;
+  older backends ignore them.
+
 ## 0.3.0 (2026-11-30)
 
 - New `sectionOrder` setting in `connect-content.config.json`: the order sections appear in the

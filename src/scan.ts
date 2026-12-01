@@ -246,10 +246,12 @@ export function scanSource(rawSource: string, file: string, options: ScanOptions
   const names = (options.functions ?? ['t']).map(escapeRegExp).join('|');
   const call = new RegExp(`(?<![\\w$.])(?:${names})\\s*\\(`, 'g');
   const result: ScanResult = { texts: [], errors: [], warnings: [] };
+  let callsTextFunction = false;
 
   for (let match = call.exec(source); match; match = call.exec(source)) {
     const before = source.slice(Math.max(0, match.index - 12), match.index);
     if (/function\s+$/.test(before)) continue; // the definition, not a call
+    callsTextFunction = true;
     const line = lineAt(source, match.index);
     const reader = new Reader(source, match.index + match[0].length);
     try {
@@ -293,7 +295,37 @@ export function scanSource(rawSource: string, file: string, options: ScanOptions
       result.errors.push({ file, line, message: error.message });
     }
   }
+  // A file that never calls the text function can name a parameter t safely.
+  if (callsTextFunction) result.warnings.push(...shadowWarnings(source, file, options.functions ?? ['t']));
   return result;
+}
+
+const ARRAY_CALLBACKS = ['map', 'forEach', 'filter', 'find', 'findIndex', 'some', 'every', 'flatMap', 'reduce', 'sort'];
+
+/**
+ * Finds list callbacks whose parameter has the text function's name, such as
+ * items.map((t) => t.title): inside it, t(...) is the item, and the page fails with
+ * "t is not a function". Only list callbacks are checked, where this mistake is common and a
+ * parameter named t is almost never the text function passed on purpose.
+ */
+function shadowWarnings(source: string, file: string, functions: string[]): ScanIssue[] {
+  const names = functions.map(escapeRegExp).join('|');
+  const methods = ARRAY_CALLBACKS.join('|');
+  // .map(t => / .map((t) => / .map((t, index) => / .map(function (t) / .reduce((sum, t) =>
+  const pattern = new RegExp(
+    `\\.(?:${methods})\\s*\\(\\s*(?:function\\s*\\w*\\s*)?\\(?\\s*(?:[\\w$]+\\s*,\\s*)?(${names})\\s*[,)=:]`,
+    'g',
+  );
+  const warnings: ScanIssue[] = [];
+  for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
+    warnings.push({
+      file,
+      line: lineAt(source, match.index),
+      message: `a list callback names its parameter '${match[1]}', which hides the text function: `
+        + `${match[1]}(...) inside it fails with "${match[1]} is not a function". Rename the parameter, for example to item`,
+    });
+  }
+  return warnings;
 }
 
 function toFoundText(
