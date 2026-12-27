@@ -2,7 +2,7 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-27)
 
 - New `img(key, defaultUrl, { alt })`: makes an image editable in the dashboard. `loadContent`
   returns it next to `t`; client components use `useImg()` after passing `images` to
