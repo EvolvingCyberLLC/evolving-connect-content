@@ -190,3 +190,36 @@ const helper = (t) => t("home.hero.title", "Welcome");`);
     expect(scan('const found = treatments.find(t => t.id === id);').warnings).toEqual([]);
   });
 });
+
+describe('img()', () => {
+  it('reads the key, default address and options', () => {
+    const result = scan(`<img {...photo(img("services.weddings.photo", "/images/w.webp", { alt: "Bouquet", help: "Portrait" }))} />`);
+    expect(result.errors).toEqual([]);
+    expect(result.texts).toEqual([{
+      key: 'services.weddings.photo', defaultValue: '/images/w.webp', type: 'image', alt: 'Bouquet', help: 'Portrait',
+      file: 'page.tsx', line: 1,
+    }]);
+  });
+
+  it('asks for alt text, but accepts an empty one', () => {
+    expect(scan('img("a.b.c", "/x.webp")').errors[0].message).toContain('needs { alt');
+    expect(scan('img("a.b.c", "/x.webp", { alt: "" })').errors).toEqual([]);
+  });
+
+  it('refuses addresses the dashboard could not show', () => {
+    for (const url of ['images/x.webp', '//cdn.example.com/x.webp', 'http://example.com/x.webp', 'data:image/png,x', '/my photo.webp', '']) {
+      expect(scan(`img("a.b.c", "${url}", { alt: "" })`).errors, url).toHaveLength(1);
+    }
+    expect(scan('img("a.b.c", "https://cdn.example.com/x.webp", { alt: "" })').errors).toEqual([]);
+  });
+
+  it('can be renamed or turned off for websites with their own img()', () => {
+    expect(scanSource('img("photo.jpg")', 'a.tsx', { imageFunctions: [] })).toEqual({ texts: [], errors: [], warnings: [] });
+    expect(scanSource('cimg("a.b.c", "/x.webp", { alt: "" })', 'a.tsx', { imageFunctions: ['cimg'] }).texts).toHaveLength(1);
+  });
+
+  it('refuses one key used as both text and image', () => {
+    const merged = mergeResults([scan('t("a.b.c", "/x.webp")'), scan('img("a.b.c", "/x.webp", { alt: "" })')]);
+    expect(merged.errors).toHaveLength(1);
+  });
+});

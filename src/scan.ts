@@ -1,11 +1,14 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import {
+  imageAddressProblem,
   keyProblem,
+  MAX_ALT_LENGTH,
   MAX_HELP_LENGTH,
   MAX_LABEL_LENGTH,
   MAX_TEXT_LENGTH,
   TEXT_TYPES,
+  type FieldType,
   type TextType,
 } from './keys.js';
 
@@ -22,7 +25,9 @@ const DEFAULT_MAX: Record<TextType, number> = {
 export interface FoundText {
   key: string;
   defaultValue: string;
-  type: TextType;
+  type: FieldType;
+  /** Images only: the default image's description. */
+  alt?: string;
   label?: string;
   help?: string;
   max?: number;
@@ -47,6 +52,8 @@ export interface ScanResult {
 export interface ScanOptions {
   /** Function names to read. Defaults to ["t"]. */
   functions?: string[];
+  /** Image function names to read. Defaults to ["img"]; use [] to read none. */
+  imageFunctions?: string[];
 }
 
 export interface ScanFilesOptions extends ScanOptions {
@@ -240,34 +247,38 @@ export function stripComments(source: string): string {
     .replace(/^[ \t]*\/\/.*$/gm, blank);
 }
 
-/** Reads every t("key", "default", { ...options }) call in one file's source. */
+/** Reads every t("key", "default", { ...options }) and img(...) call in one file's source. */
 export function scanSource(rawSource: string, file: string, options: ScanOptions = {}): ScanResult {
   const source = stripComments(rawSource);
-  const names = (options.functions ?? ['t']).map(escapeRegExp).join('|');
-  const call = new RegExp(`(?<![\\w$.])(?:${names})\\s*\\(`, 'g');
+  const imageFunctions = new Set(options.imageFunctions ?? ['img']);
+  const functions = [...(options.functions ?? ['t']), ...imageFunctions];
+  if (!functions.length) return { texts: [], errors: [], warnings: [] };
+  const names = functions.map(escapeRegExp).join('|');
+  const call = new RegExp(`(?<![\\w$.])(${names})\\s*\\(`, 'g');
   const result: ScanResult = { texts: [], errors: [], warnings: [] };
   let callsTextFunction = false;
 
   for (let match = call.exec(source); match; match = call.exec(source)) {
     const before = source.slice(Math.max(0, match.index - 12), match.index);
     if (/function\s+$/.test(before)) continue; // the definition, not a call
-    callsTextFunction = true;
+    const isImage = imageFunctions.has(match[1]);
+    if (!isImage) callsTextFunction = true;
     const line = lineAt(source, match.index);
     const reader = new Reader(source, match.index + match[0].length);
     try {
       reader.skip();
       if (!reader.isQuote()) {
         if (reader.peek() !== ')') {
-          result.warnings.push({ file, line, message: 'key is not a string literal, so this text cannot be edited' });
+          result.warnings.push({ file, line, message: `key is not a string literal, so this ${isImage ? 'image' : 'text'} cannot be edited` });
         }
         continue;
       }
       const key = reader.readText('key');
       reader.skip();
-      if (reader.peek() !== ',') throw new ParseError(`'${key}' needs a default text`);
+      if (reader.peek() !== ',') throw new ParseError(`'${key}' needs a default ${isImage ? 'image address' : 'text'}`);
       reader.pos++;
       reader.skip();
-      const defaultValue = reader.readText(`default text of '${key}'`);
+      const defaultValue = reader.readText(`default ${isImage ? 'image address' : 'text'} of '${key}'`);
       reader.skip();
       let raw: Record<string, string | number> = {};
       if (reader.peek() === ',') {
@@ -287,7 +298,9 @@ export function scanSource(rawSource: string, file: string, options: ScanOptions
       if (reader.peek() !== ')') throw new ParseError(`unexpected text after '${key}'`);
       call.lastIndex = reader.pos;
 
-      const found = toFoundText(key, defaultValue, raw, file, line);
+      const found = isImage
+        ? toFoundImage(key, defaultValue, raw, file, line)
+        : toFoundText(key, defaultValue, raw, file, line);
       if (typeof found === 'string') result.errors.push({ file, line, message: found });
       else result.texts.push(found);
     } catch (error) {
@@ -328,6 +341,48 @@ function shadowWarnings(source: string, file: string, functions: string[]): Scan
   return warnings;
 }
 
+function labelOrHelpProblem(label: unknown, help: unknown): string | null {
+  if (label !== undefined && (typeof label !== 'string' || label.trim().length > MAX_LABEL_LENGTH)) {
+    return `label must be text of at most ${MAX_LABEL_LENGTH} characters`;
+  }
+  if (help !== undefined && (typeof help !== 'string' || help.trim().length > MAX_HELP_LENGTH)) {
+    return `help must be text of at most ${MAX_HELP_LENGTH} characters`;
+  }
+  return null;
+}
+
+function toFoundImage(
+  key: string,
+  defaultValue: string,
+  raw: Record<string, string | number>,
+  file: string,
+  line: number,
+): FoundText | string {
+  const problem = keyProblem(key) ?? imageAddressProblem(defaultValue);
+  if (problem) return `'${key}': ${problem}`;
+  for (const name of Object.keys(raw)) {
+    if (!['alt', 'label', 'help'].includes(name)) {
+      return `'${key}': unknown image option '${name}' (use alt, label or help)`;
+    }
+  }
+  const { alt, label, help } = raw;
+  if (typeof alt !== 'string' || alt.length > MAX_ALT_LENGTH) {
+    return `'${key}': an image needs { alt: "..." } of at most ${MAX_ALT_LENGTH} characters; use alt: "" for a decorative image`;
+  }
+  const hintProblem = labelOrHelpProblem(label, help);
+  if (hintProblem) return `'${key}': ${hintProblem}`;
+  return {
+    key,
+    defaultValue,
+    type: 'image',
+    alt,
+    ...(label !== undefined ? { label: label as string } : {}),
+    ...(help !== undefined ? { help: help as string } : {}),
+    file,
+    line,
+  };
+}
+
 function toFoundText(
   key: string,
   defaultValue: string,
@@ -349,12 +404,8 @@ function toFoundText(
   const label = raw.label;
   const help = raw.help;
   const max = raw.max;
-  if (label !== undefined && (typeof label !== 'string' || label.trim().length > MAX_LABEL_LENGTH)) {
-    return `'${key}': label must be text of at most ${MAX_LABEL_LENGTH} characters`;
-  }
-  if (help !== undefined && (typeof help !== 'string' || help.trim().length > MAX_HELP_LENGTH)) {
-    return `'${key}': help must be text of at most ${MAX_HELP_LENGTH} characters`;
-  }
+  const hintProblem = labelOrHelpProblem(label, help);
+  if (hintProblem) return `'${key}': ${hintProblem}`;
   if (max !== undefined && (typeof max !== 'number' || max < 1 || max > MAX_TEXT_LENGTH)) {
     return `'${key}': max must be a number from 1 to ${MAX_TEXT_LENGTH}`;
   }
@@ -404,6 +455,7 @@ export function mergeResults(results: ScanResult[]): ScanResult {
 function sameText(a: FoundText, b: FoundText): boolean {
   return a.defaultValue === b.defaultValue
     && a.type === b.type
+    && a.alt === b.alt
     && a.label === b.label
     && a.help === b.help
     && a.max === b.max;

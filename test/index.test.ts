@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createT, keyProblem, loadContent, textsUrl } from '../src/index.js';
+import { createImg, createT, keyProblem, loadContent, textsUrl } from '../src/index.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -20,6 +20,22 @@ describe('createT', () => {
   it('does not read inherited properties', () => {
     expect(createT({})('constructor', 'Default')).toBe('Default');
     expect(createT(undefined)('home.hero.title', 'Default')).toBe('Default');
+  });
+});
+
+describe('createImg', () => {
+  const published = { 'home.hero.photo': { url: 'https://api.example.com/media/a.webp', alt: 'Roses' } };
+
+  it('prefers the published image and falls back to the default', () => {
+    const img = createImg(published);
+    expect(img('home.hero.photo', '/a.webp', { alt: 'Old' })).toEqual(published['home.hero.photo']);
+    expect(img('home.about.photo', '/b.webp', { alt: 'Studio' })).toEqual({ url: '/b.webp', alt: 'Studio' });
+    expect(createImg(undefined)('constructor', '/b.webp', { alt: '' })).toEqual({ url: '/b.webp', alt: '' });
+  });
+
+  it("never describes a published image with the default's words", () => {
+    const img = createImg({ 'home.hero.photo': { url: '/new.webp', alt: '' } });
+    expect(img('home.hero.photo', '/a.webp', { alt: 'Old photo' }).alt).toBe('');
   });
 });
 
@@ -52,6 +68,19 @@ describe('loadContent', () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit & { next?: unknown };
     expect(init.next).toEqual({ revalidate: 60 });
     expect(init.credentials).toBe('omit');
+  });
+
+  it('returns published images from the same request and skips broken ones', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      data: { texts: {}, images: { 'a.b.c': { url: '/x.webp', alt: null }, 'a.b.d': null, 'a.b.e': { url: 5 } } },
+    })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { img, images } = await loadContent({ apiUrl: 'https://api.example.com', siteKey: 'acme' });
+
+    expect(images).toEqual({ 'a.b.c': { url: '/x.webp', alt: '' } });
+    expect(img('a.b.d', '/d.webp', { alt: 'D' })).toEqual({ url: '/d.webp', alt: 'D' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to defaults when the API fails', async () => {

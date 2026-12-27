@@ -27,6 +27,31 @@ export type Texts = Readonly<Record<string, string>>;
  */
 export type TFunction = (key: string, defaultText: string, options?: TextOptions) => string;
 
+/** An image to show: pass `url` to `src` and `alt` to `alt`. */
+export interface ContentImage {
+  url: string;
+  /** Empty when the image has no description. */
+  alt: string;
+}
+
+/** Published images by key, as served by Evolving Connect. */
+export type Images = Readonly<Record<string, ContentImage>>;
+
+export interface ImageOptions {
+  /** Describes the default image. Use '' for a purely decorative one. */
+  alt: string;
+  /** Shown to editors instead of the field name. */
+  label?: string;
+  /** Shown to editors under the field, such as the best size or shape. */
+  help?: string;
+}
+
+/**
+ * Returns the published image for `key`, or the default when nothing is published. The key,
+ * address and options must be literals: the build reads them from the code.
+ */
+export type ImgFunction = (key: string, defaultUrl: string, options: ImageOptions) => ContentImage;
+
 export interface ContentConfig {
   /** Evolving Connect API origin. Defaults to the CONNECT_API_URL environment variable. */
   apiUrl?: string;
@@ -48,15 +73,38 @@ export interface ContentConfig {
 export interface Content {
   texts: Texts;
   t: TFunction;
+  images: Images;
+  img: ImgFunction;
+}
+
+/** Everything a website reads: texts and images from one request. */
+export interface Published {
+  texts: Texts;
+  images: Images;
 }
 
 const EMPTY: Texts = Object.freeze({});
+const NO_IMAGES: Images = Object.freeze({});
 
 export function createT(texts: Texts | null | undefined): TFunction {
   const source = texts ?? EMPTY;
   return (key, defaultText) => {
     const value = Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
     return typeof value === 'string' && value.length > 0 ? value : defaultText;
+  };
+}
+
+/**
+ * A published image never borrows the default's description: that describes another photo, and a
+ * wrong description is worse for screen readers than none.
+ */
+export function createImg(images: Images | null | undefined): ImgFunction {
+  const source = images ?? NO_IMAGES;
+  return (key, defaultUrl, options) => {
+    const image = Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
+    return image && typeof image.url === 'string' && image.url
+      ? { url: image.url, alt: typeof image.alt === 'string' ? image.alt : '' }
+      : { url: defaultUrl, alt: options?.alt ?? '' };
   };
 }
 
@@ -75,8 +123,8 @@ export function textsUrl(config: Pick<ContentConfig, 'apiUrl' | 'siteKey' | 'loc
   return `${apiUrl}/api/v1/public/sites/${encodeURIComponent(siteKey)}/content/texts${query}`;
 }
 
-/** Fetches published texts. Throws on any failure; most callers want {@link loadTexts}. */
-export async function fetchTexts(config: ContentConfig = {}): Promise<Texts> {
+/** Fetches published texts and images. Throws on any failure; most callers want {@link loadContent}. */
+export async function fetchPublished(config: ContentConfig = {}): Promise<Published> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 5000);
   try {
@@ -87,17 +135,33 @@ export async function fetchTexts(config: ContentConfig = {}): Promise<Texts> {
       signal: controller.signal,
     } as RequestInit);
     if (!response.ok) throw new Error(`Evolving Connect returned ${response.status} for website texts.`);
-    const body = (await response.json()) as { data?: { texts?: unknown } };
+    const body = (await response.json()) as { data?: { texts?: unknown; images?: unknown } };
     const texts = body?.data?.texts;
     if (!texts || typeof texts !== 'object') throw new Error('Evolving Connect sent no texts.');
     const clean: Record<string, string> = {};
     for (const [key, value] of Object.entries(texts as Record<string, unknown>)) {
       if (typeof value === 'string') clean[key] = value;
     }
-    return Object.freeze(clean);
+    // Older Evolving Connect servers send no images: the website then shows its defaults.
+    return { texts: Object.freeze(clean), images: cleanImages(body.data?.images) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function cleanImages(value: unknown): Images {
+  if (!value || typeof value !== 'object') return NO_IMAGES;
+  const images: Record<string, ContentImage> = {};
+  for (const [key, image] of Object.entries(value as Record<string, unknown>)) {
+    const { url, alt } = (image ?? {}) as { url?: unknown; alt?: unknown };
+    if (typeof url === 'string' && url) images[key] = { url, alt: typeof alt === 'string' ? alt : '' };
+  }
+  return Object.freeze(images);
+}
+
+/** Fetches published texts. Throws on any failure; most callers want {@link loadTexts}. */
+export async function fetchTexts(config: ContentConfig = {}): Promise<Texts> {
+  return (await fetchPublished(config)).texts;
 }
 
 /**
@@ -105,16 +169,21 @@ export async function fetchTexts(config: ContentConfig = {}): Promise<Texts> {
  * always renders with the default texts from its code.
  */
 export async function loadTexts(config: ContentConfig = {}): Promise<Texts> {
+  return (await loadPublished(config)).texts;
+}
+
+/** Fetches texts and images in one request. Never throws: both are empty on any failure. */
+export async function loadPublished(config: ContentConfig = {}): Promise<Published> {
   try {
-    return await fetchTexts(config);
+    return await fetchPublished(config);
   } catch (error) {
     (config.onError ?? ((e) => console.warn('[connect-content] Using default texts:', e)))(error);
-    return EMPTY;
+    return { texts: EMPTY, images: NO_IMAGES };
   }
 }
 
-/** Loads published texts and returns them with a ready `t`. Never throws. */
+/** Loads published texts and images and returns them with a ready `t` and `img`. Never throws. */
 export async function loadContent(config: ContentConfig = {}): Promise<Content> {
-  const texts = await loadTexts(config);
-  return { texts, t: createT(texts) };
+  const { texts, images } = await loadPublished(config);
+  return { texts, t: createT(texts), images, img: createImg(images) };
 }

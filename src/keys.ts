@@ -22,6 +22,30 @@ export const TEXT_TYPES = {
 
 export type TextType = keyof typeof TEXT_TYPES;
 
+/** What the code can register: a text with t(), or an image with img(). */
+export type FieldType = TextType | 'image';
+
+export const FIELD_TYPES: Record<FieldType, string> = { ...TEXT_TYPES, image: 'IMAGE' };
+
+export const MAX_IMAGE_URL_LENGTH = 2_000;
+export const MAX_ALT_LENGTH = 250;
+
+/**
+ * Returns null when a default image address can be shown to editors, else a short reason.
+ * Mirrors isImageAddress in the backend's ContentKeySyncPlanner.
+ */
+export function imageAddressProblem(url: string): string | null {
+  const problem = 'the default image must be an https:// address or a path on the website, like /images/photo.webp';
+  if (url.length > MAX_IMAGE_URL_LENGTH) return `the default image address is longer than ${MAX_IMAGE_URL_LENGTH} characters`;
+  if (/[\s\\]/.test(url)) return `${problem}, without spaces`;
+  if (url.startsWith('/')) return url.startsWith('//') ? problem : null;
+  try {
+    return new URL(url).protocol === 'https:' && url.toLowerCase().startsWith('https://') ? null : problem;
+  } catch {
+    return problem;
+  }
+}
+
 /**
  * Built-in Evolving Connect sections a website can hide from editors once its code shows those
  * texts with t() instead. SEO is edited in its own workspace and can never be hidden.

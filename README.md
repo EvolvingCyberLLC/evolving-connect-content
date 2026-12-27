@@ -16,6 +16,7 @@ publisher approves it, and the website shows the new text. No code change, no re
 [Quick start](#quick-start) ·
 [Installing and updating](#installing-and-updating) ·
 [Writing texts](#writing-texts) ·
+[Images](#images) ·
 [Choosing keys](#choosing-keys) ·
 [Next.js](#nextjs-app-router) ·
 [Astro](#astro) ·
@@ -92,7 +93,7 @@ sections.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.4.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.5.0"
 }
 ```
 
@@ -159,17 +160,17 @@ The package is installed straight from GitHub. It is not on the npm registry.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.4.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.5.0"
 }
 ```
 
 or
 
 ```
-npm install github:EvolvingCyberLLC/evolving-connect-content#v0.4.0
+npm install github:EvolvingCyberLLC/evolving-connect-content#v0.5.0
 ```
 
-- **Always pin a version tag** (`#v0.4.0`). Without one, every build takes the latest code on
+- **Always pin a version tag** (`#v0.5.0`). Without one, every build takes the latest code on
   `main`, and a change there could break the website unannounced.
 - **To update**, change the tag, run `npm install`, run `npx connect-content scan`, and deploy.
   See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -240,6 +241,47 @@ Editors cannot type HTML into `text` or `multiline` fields: any tags are removed
 Calls inside comments are ignored, so usage examples and commented-out code are not registered.
 This covers JSX `{/* */}` and HTML `<!-- -->` comments and `//` or `/* */` comments that start a
 line. A comment after code on the same line (`foo(); // t("a.b.c", "x")`) is still read.
+
+---
+
+## Images
+
+`img()` makes a photo editable, the way `t()` does for a text. Editors choose or upload the photo
+and write its alternative text in the dashboard.
+
+```jsx
+const photo = img("services.weddings.photo", "/images/weddings.webp", {
+  alt: "Bridal bouquet in ivory and wine",
+  help: "Portrait photos work best",
+});
+
+<img src={photo.url} alt={photo.alt} />
+```
+
+| Part | Meaning |
+| --- | --- |
+| Key | Same rules as texts: `page.section.field` |
+| Default address | Shown until an image is published. A path on the website (`/images/x.webp`, so the file belongs in `public/`) or an `https://` address. An imported file (`import photo from "./x.webp"`) cannot be read by the build. |
+| `alt` | Required: describes the default image. Use `alt: ""` for a decorative one. |
+| `label`, `help` | Optional, as for texts |
+
+Get `img` where you get `t`:
+
+- **Next.js, Astro:** `const { t, img } = await loadContent();`
+- **Client components:** pass the images to the provider, `<ContentProvider texts={texts} images={images}>`,
+  then `const img = useImg();`. `loadContent` and `loadPublished` return both in one request.
+- **Vite, read during the build:** `connect-content pull --out src/connect-texts.json --images-out src/connect-images.json`
+
+Good to know:
+
+- When an editor publishes an image without alternative text, `alt` is empty. The default's
+  description is not reused, because it describes another photo.
+- Published images come from the Evolving Connect address. Allow it in the website's
+  Content-Security-Policy (`img-src`) and, with `next/image`, in `images.remotePatterns`.
+- Each `img()` is one fixed place on the page. Galleries that editors can add to are not supported yet.
+- The website already has its own `img()` function? Set `imageFunctions` in the
+  [config file](#config-file).
+- Images need an Evolving Connect backend that supports them; an older one refuses the sync.
 
 ---
 
@@ -565,8 +607,8 @@ The built-in sections (branding, contact, footer, SEO and so on) remain under
 ## CLI reference
 
 ```
-connect-content scan                 List every t() text in the code and check it
-connect-content sync [--required]    Register the texts with Evolving Connect
+connect-content scan                 List every t() text and img() image in the code and check them
+connect-content sync [--required]    Register them with Evolving Connect
 connect-content pull --out <file>    Save published texts as JSON for static builds
 ```
 
@@ -577,6 +619,7 @@ connect-content pull --out <file>    Save published texts as JSON for static bui
 | `--site-key <key>` | sync, pull | Overrides the site key |
 | `--locale <tag>` | pull | Language to save, such as `en` or `ar` |
 | `--out <file>` | pull | Where to write the JSON |
+| `--images-out <file>` | pull | Also write the published images to this file |
 | `--required` | sync, pull | Fail instead of warning when the token is missing or the API is unreachable |
 | `--dry-run` | sync | Print what would be sent, send nothing |
 
@@ -640,6 +683,7 @@ Optional `connect-content.config.json` in the website folder:
 | `rebuildOnPublish` | `false` when the website shows published texts without a rebuild (Next.js, browser loading). Publishing texts then does not fire the deploy hook. Built-in sections and SEO still do. | Unchanged; a website that never set it rebuilds on every publish. |
 | `sectionOrder` | Sections in the order editors should see them, such as `["home.hero", "home.about", "home.contact"]`. An entry also matches the sections below it (`"home"` matches `home.hero`). Unlisted sections follow in code order. | Code order: where each section's first `t()` appears. |
 | `functions` | Names of the text function | `["t"]`. Change it if the website already uses a `t()` from a translation library, for example `["ct"]`, and import ours under that name. |
+| `imageFunctions` | Names of the image function | `["img"]`. Use `[]` to read no images. |
 
 **Never put the sync token in this file.**
 
@@ -654,10 +698,12 @@ From `@evolving-connect/content`:
 
 | Function | Returns | Use |
 | --- | --- | --- |
-| `loadContent(config?)` | `Promise<{ texts, t }>` | Load published texts and get a ready `t`. Never throws: on failure, `t` returns the defaults. |
+| `loadContent(config?)` | `Promise<{ texts, t, images, img }>` | Load published texts and images and get a ready `t` and `img`. Never throws: on failure, both return the defaults. |
+| `loadPublished(config?)` | `Promise<{ texts, images }>` | Both maps from one request. Never throws. |
 | `loadTexts(config?)` | `Promise<Texts>` | The texts only. Never throws; returns `{}` on failure. |
 | `fetchTexts(config?)` | `Promise<Texts>` | Like `loadTexts`, but throws on failure, for code that wants to handle errors itself. |
 | `createT(texts)` | `t` | Builds `t` from texts you already have. |
+| `createImg(images)` | `img` | Builds `img` from images you already have. |
 | `textsUrl(config?)` | `string` | The public URL the texts are read from. |
 | `keyProblem(key)` | `string \| null` | Why a key is invalid, or `null`. |
 
@@ -676,8 +722,9 @@ From `@evolving-connect/content/react`:
 
 | Export | Use |
 | --- | --- |
-| `<ContentProvider texts={texts}>` | Makes texts available to the components inside it. |
+| `<ContentProvider texts={texts} images={images}>` | Makes texts, and images when given, available to the components inside it. |
 | `useT()` | Returns `t` for the nearest provider. Without a provider, every text shows its default. |
+| `useImg()` | Returns `img` for the nearest provider. |
 
 Behaviour of `t`: it returns the published text when there is one and it is not empty, otherwise
 the default.
@@ -709,7 +756,7 @@ Not supported yet:
 
 - **Lists** that editors can add to, remove from or reorder, such as FAQ items or testimonials.
   Each item currently needs its own keys in the code.
-- **Images.** Only texts and links.
+- **Galleries.** Each image is one fixed place, written in the code with `img()`.
 - **New pages or sections from the dashboard.** These come from the code.
 - **Live preview** of drafts on the real website.
 
@@ -733,7 +780,7 @@ Other limits: 5,000 texts per website, 160 characters per key, 20,000 characters
 
 ```
 npm install
-npm test          # 44 tests: scanner, runtime, CLI against a fake server
+npm test          # scanner, runtime, CLI against a fake server
 npm run build     # compiles src/ to dist/
 ```
 

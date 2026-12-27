@@ -2,6 +2,16 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
+## 0.5.0 (unreleased)
+
+- New `img(key, defaultUrl, { alt })`: makes an image editable in the dashboard. `loadContent`
+  returns it next to `t`; client components use `useImg()` after passing `images` to
+  `ContentProvider`. `pull --images-out <file>` saves published images for static builds.
+- `scan` and `sync` now read calls to `img(...)`. A website with its own function of that name sets
+  `imageFunctions` in the config file, for example `[]`.
+- `img()` needs an Evolving Connect backend that supports images; an older one refuses the sync.
+  Websites that only use `t()` need no changes.
+
 ## 0.4.0 (2026-12-01)
 
 - New `renamedKeys` setting: old key to new key. When code renames or moves a text, the sync

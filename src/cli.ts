@@ -1,15 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fetchTexts } from './index.js';
-import { HIDEABLE_SECTIONS, keyProblem, TEXT_TYPES } from './keys.js';
+import { fetchPublished } from './index.js';
+import { FIELD_TYPES, HIDEABLE_SECTIONS, keyProblem } from './keys.js';
 import { scanFiles, type ScanIssue, type ScanResult } from './scan.js';
 
 const HELP = `connect-content: editable website texts from Evolving Connect
 
 Usage:
-  connect-content scan                 List every t() text in the code and check it
-  connect-content sync [--required]    Register the texts with Evolving Connect
+  connect-content scan                 List every t() text and img() image in the code and check them
+  connect-content sync [--required]    Register them with Evolving Connect
   connect-content pull --out <file>    Save published texts as JSON for static builds
 
 Options:
@@ -21,6 +21,7 @@ Options:
                      or the sync token is missing
   --dry-run          sync: show what would be sent without sending it
   --out <file>       pull: where to write the texts
+  --images-out <file>  pull: also write the published images here
 
 Environment:
   CONNECT_CONTENT_SYNC_TOKEN   Sync token from the dashboard (sync only; keep it secret)
@@ -30,6 +31,7 @@ Environment:
 Config (optional): connect-content.config.json in the website folder
   { "apiUrl": "https://api.example.com", "siteKey": "main-website",
     "include": ["src"], "exclude": ["stories"], "functions": ["t"],
+    "imageFunctions": ["img"],
     "hideBuiltInSections": ["hero"],
     "copyBuiltInValues": { "hero.subtitle": "home.hero.subtitle" },
     "renamedKeys": { "home.contact.email": "shared.contact.email" },
@@ -40,6 +42,7 @@ interface Config {
   include?: string[];
   exclude?: string[];
   functions?: string[];
+  imageFunctions?: string[];
   /** Used when no flag or environment variable gives one. Not secret, so safe to commit. */
   apiUrl?: string;
   siteKey?: string;
@@ -81,9 +84,9 @@ export function renamedKeysProblems(renames: unknown, codeKeys: Set<string>): st
       problems.push(`'${from}': ${problem}`);
       continue;
     }
-    if (codeKeys.has(from)) problems.push(`'${from}' is still a t() text in the code, so it was not renamed`);
+    if (codeKeys.has(from)) problems.push(`'${from}' is still used in the code, so it was not renamed`);
     if (typeof to !== 'string' || !codeKeys.has(to)) {
-      problems.push(`'${from}' is renamed to '${String(to)}', which is not a t() text in the code`);
+      problems.push(`'${from}' is renamed to '${String(to)}', which is not a t() text or img() image in the code`);
     } else if (targets.has(to)) {
       problems.push(`more than one key is renamed to '${to}'`);
     } else {
@@ -163,6 +166,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         'site-key': { type: 'string' },
         locale: { type: 'string' },
         out: { type: 'string' },
+        'images-out': { type: 'string' },
         required: { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -200,7 +204,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     switch (command) {
       case 'scan': return scan(root, io);
       case 'sync': return await sync(root, apiUrl, siteKey, values.required, values['dry-run'], io);
-      case 'pull': return await pull(root, apiUrl, siteKey, locale, values.out, values.required, io);
+      case 'pull': return await pull(root, apiUrl, siteKey, locale, values.out, values['images-out'], values.required, io);
       default:
         io.error(`Unknown command '${command}'.\n`);
         io.error(HELP);
@@ -215,7 +219,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
 function scanRoot(root: string): ScanResult {
   const config = readConfig(root);
-  return scanFiles({ root, include: config.include, exclude: config.exclude, functions: config.functions });
+  return scanFiles({ root, include: config.include, exclude: config.exclude, functions: config.functions, imageFunctions: config.imageFunctions });
 }
 
 function scan(root: string, io: Io): number {
@@ -227,7 +231,8 @@ function scan(root: string, io: Io): number {
     io.log(`${text.key}${extra ? ` (${extra})` : ''}  ${text.file}:${text.line}`);
   }
   report(result, io);
-  io.log(`\n${result.texts.length} text(s) found.`);
+  const images = result.texts.filter((text) => text.type === 'image').length;
+  io.log(`\n${result.texts.length - images} text(s)${images ? ` and ${images} image(s)` : ''} found.`);
   return result.errors.length ? 1 : 0;
 }
 
@@ -246,7 +251,7 @@ async function sync(
     return 1;
   }
   if (!result.texts.length) {
-    io.log('No t() texts found; nothing to sync.');
+    io.log('No t() texts or img() images found; nothing to sync.');
     return 0;
   }
 
@@ -281,7 +286,7 @@ async function sync(
           problems.push(`'${source}': add '${section}' to hideBuiltInSections to copy from it`);
         }
         if (typeof target !== 'string' || !keys.has(target)) {
-          problems.push(`'${source}' copies to '${String(target)}', which is not a t() text in the code`);
+          problems.push(`'${source}' copies to '${String(target)}', which is not a t() text or img() image in the code`);
         }
       }
     }
@@ -321,7 +326,7 @@ async function sync(
   const body = {
     keys: orderTexts(result.texts, order).map((text) => ({
       key: text.key,
-      type: TEXT_TYPES[text.type],
+      type: FIELD_TYPES[text.type],
       label: text.label,
       helpText: text.help,
       maxLength: text.max,
@@ -429,6 +434,7 @@ async function pull(
   siteKey: string | undefined,
   locale: string | undefined,
   out: string | undefined,
+  imagesOut: string | undefined,
   required: boolean,
   io: Io,
 ): Promise<number> {
@@ -436,12 +442,19 @@ async function pull(
     io.error('pull needs --out <file>, for example --out src/connect-texts.json');
     return 2;
   }
-  const path = resolve(root, out);
-  try {
-    const texts = await fetchTexts({ apiUrl, siteKey, locale, timeoutMs: 15_000 });
+  const save = (file: string, value: object) => {
+    const path = resolve(root, file);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(texts, null, 2)}\n`);
+    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+  };
+  try {
+    const { texts, images } = await fetchPublished({ apiUrl, siteKey, locale, timeoutMs: 15_000 });
+    save(out, texts);
     io.log(`Saved ${Object.keys(texts).length} published text(s) to ${out}.`);
+    if (imagesOut) {
+      save(imagesOut, images);
+      io.log(`Saved ${Object.keys(images).length} published image(s) to ${imagesOut}.`);
+    }
     return 0;
   } catch (error) {
     const message = `Could not load published texts: ${(error as Error).message.replace(/\.+$/, '')}`;
@@ -449,12 +462,14 @@ async function pull(
       io.error(message);
       return 1;
     }
-    if (existsSync(path)) {
-      io.error(`warning ${message}. Keeping the existing ${out}.`);
-    } else {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, '{}\n');
-      io.error(`warning ${message}. Wrote an empty ${out}, so the default texts are shown.`);
+    for (const [file, what] of [[out, 'texts'], [imagesOut, 'images']]) {
+      if (!file) continue;
+      if (existsSync(resolve(root, file))) {
+        io.error(`warning ${message}. Keeping the existing ${file}.`);
+      } else {
+        save(file, {});
+        io.error(`warning ${message}. Wrote an empty ${file}, so the default ${what} are shown.`);
+      }
     }
     return 0;
   }

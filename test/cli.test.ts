@@ -210,7 +210,7 @@ describe('connect-content sync', () => {
     expect(received.method).toBeUndefined();
     const text = err.join('\n');
     expect(text).toContain("'about.body': add 'about' to hideBuiltInSections to copy from it");
-    expect(text).toContain("'hero.subtitle' copies to 'home.hero.missing', which is not a t() text in the code");
+    expect(text).toContain("'hero.subtitle' copies to 'home.hero.missing', which is not a t() text or img() image in the code");
     expect(text).toContain("'subtitle' must be a built-in section and field");
   });
 
@@ -269,8 +269,8 @@ describe('connect-content sync', () => {
     expect(await run(['sync'], cli)).toBe(1);
     expect(received.method).toBeUndefined();
     const text = err.join('\n');
-    expect(text).toContain("'home.hero.title' is still a t() text in the code, so it was not renamed");
-    expect(text).toContain("'home.intro.title' is renamed to 'home.hero.missing', which is not a t() text in the code");
+    expect(text).toContain("'home.hero.title' is still used in the code, so it was not renamed");
+    expect(text).toContain("'home.intro.title' is renamed to 'home.hero.missing', which is not a t() text or img() image in the code");
     expect(text).toContain("'intro': key needs at least 3 parts");
   });
 
@@ -377,6 +377,20 @@ describe('connect-content pull', () => {
     expect(readFileSync(join(dir, 'texts.json'), 'utf8')).toContain('Earlier');
 
     expect(await run(['pull', '--out', 'texts.json', '--required'], io(env).io)).toBe(1);
+  });
+
+  it('writes published images to their own file when asked', async () => {
+    const photo = { url: 'https://api.example.com/media/a.webp', alt: 'Roses' };
+    reply = { status: 200, body: { data: { texts: {}, images: { 'home.hero.photo': photo } } } };
+    const env = { CONNECT_API_URL: apiUrl, CONNECT_SITE_KEY: 'acme' };
+
+    expect(await run(['pull', '--out', 'texts.json', '--images-out', 'images.json'], io(env).io)).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 'texts.json'), 'utf8'))).toEqual({});
+    expect(JSON.parse(readFileSync(join(dir, 'images.json'), 'utf8'))).toEqual({ 'home.hero.photo': photo });
+
+    reply = { status: 503, body: {} };
+    expect(await run(['pull', '--out', 'texts.json', '--images-out', 'new.json'], io(env).io)).toBe(0);
+    expect(readFileSync(join(dir, 'new.json'), 'utf8')).toBe('{}\n');
   });
 
   it('explains a missing API address in one clean sentence', async () => {
