@@ -52,6 +52,8 @@ export interface ScanResult {
 export interface ScanOptions {
   /** Function names to read. Defaults to ["t"]. */
   functions?: string[];
+  /** Names of the function that returns styled HTML. Defaults to ["tHtml"]; use [] to read none. */
+  htmlFunctions?: string[];
   /** Image function names to read. Defaults to ["img"]; use [] to read none. */
   imageFunctions?: string[];
 }
@@ -251,7 +253,8 @@ export function stripComments(source: string): string {
 export function scanSource(rawSource: string, file: string, options: ScanOptions = {}): ScanResult {
   const source = stripComments(rawSource);
   const imageFunctions = new Set(options.imageFunctions ?? ['img']);
-  const functions = [...(options.functions ?? ['t']), ...imageFunctions];
+  const textFunctions = [...(options.functions ?? ['t']), ...(options.htmlFunctions ?? ['tHtml'])];
+  const functions = [...textFunctions, ...imageFunctions];
   if (!functions.length) return { texts: [], errors: [], warnings: [] };
   const names = functions.map(escapeRegExp).join('|');
   const call = new RegExp(`(?<![\\w$.])(${names})\\s*\\(`, 'g');
@@ -309,7 +312,7 @@ export function scanSource(rawSource: string, file: string, options: ScanOptions
     }
   }
   // A file that never calls the text function can name a parameter t safely.
-  if (callsTextFunction) result.warnings.push(...shadowWarnings(source, file, options.functions ?? ['t']));
+  if (callsTextFunction) result.warnings.push(...shadowWarnings(source, file, textFunctions));
   return result;
 }
 

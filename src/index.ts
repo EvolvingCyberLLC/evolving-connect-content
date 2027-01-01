@@ -1,3 +1,4 @@
+import { escapeText, fitSizes, marked } from './html.js';
 import type { TextType } from './keys.js';
 
 export { keyProblem, TEXT_TYPES } from './keys.js';
@@ -21,6 +22,9 @@ export interface TextOptions {
 /** Published texts by key, as served by Evolving Connect. */
 export type Texts = Readonly<Record<string, string>>;
 
+/** Styling of published texts by key: HTML that Evolving Connect has made safe. */
+export type Formatted = Readonly<Record<string, string>>;
+
 /**
  * Returns the published text for `key`, or `defaultText` when nothing is published.
  * `key` and `defaultText` must be string literals: the build reads them from the code.
@@ -32,6 +36,11 @@ export interface ContentImage {
   url: string;
   /** Empty when the image has no description. */
   alt: string;
+}
+
+/** What `img()` returns. Put `key` in `data-connect-photo` so the live preview finds the image. */
+export interface KeyedImage extends ContentImage {
+  key: string;
 }
 
 /** Published images by key, as served by Evolving Connect. */
@@ -50,7 +59,7 @@ export interface ImageOptions {
  * Returns the published image for `key`, or the default when nothing is published. The key,
  * address and options must be literals: the build reads them from the code.
  */
-export type ImgFunction = (key: string, defaultUrl: string, options: ImageOptions) => ContentImage;
+export type ImgFunction = (key: string, defaultUrl: string, options: ImageOptions) => KeyedImage;
 
 export interface ContentConfig {
   /** Evolving Connect API origin. Defaults to the CONNECT_API_URL environment variable. */
@@ -73,13 +82,17 @@ export interface ContentConfig {
 export interface Content {
   texts: Texts;
   t: TFunction;
+  formatted: Formatted;
+  /** Like `t`, but returns HTML with the editor's styling (bold, color, font, new lines). */
+  tHtml: TFunction;
   images: Images;
   img: ImgFunction;
 }
 
-/** Everything a website reads: texts and images from one request. */
+/** Everything a website reads: texts, their styling and images from one request. */
 export interface Published {
   texts: Texts;
+  formatted: Formatted;
   images: Images;
 }
 
@@ -95,6 +108,20 @@ export function createT(texts: Texts | null | undefined): TFunction {
 }
 
 /**
+ * Like {@link createT}, but returns HTML: the published text with its styling, or the plain text made
+ * safe. Comments around it tell the live preview where the text is. `rich` texts are HTML already.
+ */
+export function createTHtml(texts: Texts | null | undefined, formatted?: Formatted | null): TFunction {
+  const t = createT(texts);
+  const styles = createT(formatted);
+  return (key, defaultText, options) => {
+    const text = t(key, defaultText);
+    const html = options?.type === 'rich' ? text : escapeText(text);
+    return marked(key, fitSizes(styles(key, html)));
+  };
+}
+
+/**
  * A published image never borrows the default's description: that describes another photo, and a
  * wrong description is worse for screen readers than none.
  */
@@ -103,8 +130,8 @@ export function createImg(images: Images | null | undefined): ImgFunction {
   return (key, defaultUrl, options) => {
     const image = Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
     return image && typeof image.url === 'string' && image.url
-      ? { url: image.url, alt: typeof image.alt === 'string' ? image.alt : '' }
-      : { url: defaultUrl, alt: options?.alt ?? '' };
+      ? { url: image.url, alt: typeof image.alt === 'string' ? image.alt : '', key }
+      : { url: defaultUrl, alt: options?.alt ?? '', key };
   };
 }
 
@@ -135,18 +162,25 @@ export async function fetchPublished(config: ContentConfig = {}): Promise<Publis
       signal: controller.signal,
     } as RequestInit);
     if (!response.ok) throw new Error(`Evolving Connect returned ${response.status} for website texts.`);
-    const body = (await response.json()) as { data?: { texts?: unknown; images?: unknown } };
+    const body = (await response.json()) as { data?: { texts?: unknown; formatted?: unknown; images?: unknown } };
     const texts = body?.data?.texts;
     if (!texts || typeof texts !== 'object') throw new Error('Evolving Connect sent no texts.');
-    const clean: Record<string, string> = {};
-    for (const [key, value] of Object.entries(texts as Record<string, unknown>)) {
-      if (typeof value === 'string') clean[key] = value;
-    }
-    // Older Evolving Connect servers send no images: the website then shows its defaults.
-    return { texts: Object.freeze(clean), images: cleanImages(body.data?.images) };
+    // Older Evolving Connect servers send no styling or images: the website then shows plain
+    // texts and its default images.
+    return { texts: cleanTexts(texts), formatted: cleanTexts(body.data?.formatted), images: cleanImages(body.data?.images) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function cleanTexts(value: unknown): Texts {
+  const clean: Record<string, string> = {};
+  if (value && typeof value === 'object') {
+    for (const [key, text] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof text === 'string') clean[key] = text;
+    }
+  }
+  return Object.freeze(clean);
 }
 
 function cleanImages(value: unknown): Images {
@@ -172,18 +206,20 @@ export async function loadTexts(config: ContentConfig = {}): Promise<Texts> {
   return (await loadPublished(config)).texts;
 }
 
-/** Fetches texts and images in one request. Never throws: both are empty on any failure. */
+/** Fetches texts, styling and images in one request. Never throws: both are empty on any failure. */
 export async function loadPublished(config: ContentConfig = {}): Promise<Published> {
   try {
     return await fetchPublished(config);
   } catch (error) {
     (config.onError ?? ((e) => console.warn('[connect-content] Using default texts:', e)))(error);
-    return { texts: EMPTY, images: NO_IMAGES };
+    return { texts: EMPTY, formatted: EMPTY, images: NO_IMAGES };
   }
 }
 
-/** Loads published texts and images and returns them with a ready `t` and `img`. Never throws. */
+/** Loads published texts and images and returns them with a ready `t`, `tHtml` and `img`. Never throws. */
 export async function loadContent(config: ContentConfig = {}): Promise<Content> {
-  const { texts, images } = await loadPublished(config);
-  return { texts, t: createT(texts), images, img: createImg(images) };
+  const { texts, formatted, images } = await loadPublished(config);
+  return {
+    texts, t: createT(texts), formatted, tHtml: createTHtml(texts, formatted), images, img: createImg(images),
+  };
 }

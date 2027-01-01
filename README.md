@@ -17,6 +17,8 @@ publisher approves it, and the website shows the new text. No code change, no re
 [Installing and updating](#installing-and-updating) ·
 [Writing texts](#writing-texts) ·
 [Images](#images) ·
+[Styling](#styling) ·
+[Live preview](#live-preview) ·
 [Choosing keys](#choosing-keys) ·
 [Next.js](#nextjs-app-router) ·
 [Astro](#astro) ·
@@ -29,7 +31,8 @@ publisher approves it, and the website shows the new text. No code change, no re
 [Troubleshooting](#troubleshooting) ·
 [Limits](#limits) ·
 [Security](#security) ·
-[Maintaining this package](#maintaining-this-package)
+[Maintaining this package](#maintaining-this-package) ·
+[License](#license)
 
 ---
 
@@ -93,7 +96,7 @@ sections.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.5.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.6.0"
 }
 ```
 
@@ -160,17 +163,17 @@ The package is installed straight from GitHub. It is not on the npm registry.
 
 ```json
 "dependencies": {
-  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.5.0"
+  "@evolving-connect/content": "github:EvolvingCyberLLC/evolving-connect-content#v0.6.0"
 }
 ```
 
 or
 
 ```
-npm install github:EvolvingCyberLLC/evolving-connect-content#v0.5.0
+npm install github:EvolvingCyberLLC/evolving-connect-content#v0.6.0
 ```
 
-- **Always pin a version tag** (`#v0.5.0`). Without one, every build takes the latest code on
+- **Always pin a version tag** (`#v0.6.0`). Without one, every build takes the latest code on
   `main`, and a change there could break the website unannounced.
 - **To update**, change the tag, run `npm install`, run `npx connect-content scan`, and deploy.
   See [CHANGELOG.md](CHANGELOG.md) for what changed.
@@ -219,7 +222,7 @@ t("home.seo.description", "Top-rated security doors and window guards.", {
 | `email` | Email input | 254 | |
 | `phone` | Phone input | 40 | |
 
-Editors cannot type HTML into `text` or `multiline` fields: any tags are removed.
+Editors style `text` and `multiline` fields with buttons (see [Styling](#styling)). They cannot type HTML into `text` or `multiline` fields: any tags are removed.
 
 **Rules.** The build checks these and refuses to sync when one is broken.
 
@@ -282,6 +285,79 @@ Good to know:
 - The website already has its own `img()` function? Set `imageFunctions` in the
   [config file](#config-file).
 - Images need an Evolving Connect backend that supports them; an older one refuses the sync.
+- Add `data-connect-photo={photo.key}` to the `<img>` so the [live preview](#live-preview) can show a
+  newly chosen photo.
+
+---
+
+## Styling
+
+Editors can make words bold, italic, underlined or struck through, add new lines, and choose a font,
+size and color. `t()` returns the words only. `tHtml()` takes the same arguments and returns HTML with
+the styling:
+
+```astro
+---
+import { loadContent } from '@evolving-connect/content';
+import '@evolving-connect/content/fonts.css';
+const { t, tHtml } = await loadContent();
+---
+<h1 set:html={tHtml("home.hero.title", "Premium Security Doors")} />
+```
+
+```jsx
+import { StyledText, useTHtml } from '@evolving-connect/content/react';
+import '@evolving-connect/content/fonts.css';
+
+export function Hero() {
+  const tHtml = useTHtml();
+  return <h1><StyledText html={tHtml("home.hero.title", "Premium Security Doors")} /></h1>;
+}
+```
+
+- **Use `tHtml()` for words people read on the page.** Keep `t()` for page titles, `alt`,
+  `placeholder`, `aria-label`, links and dropdown choices: those cannot hold HTML.
+- Pass the styling to the provider: `<ContentProvider texts={texts} formatted={formatted} images={images}>`.
+  `loadContent` and `loadPublished` return `formatted`; `pull --formatted-out <file>` saves it.
+- Import `fonts.css` once. It holds the fonts editors can choose; browsers download only those a page uses.
+- Sizes of 40 pixels and more shrink on phones.
+- Evolving Connect makes the styling safe before saving it, and plain texts are escaped, so
+  `tHtml()` can be used as HTML. Never pass it text from anywhere else.
+- The website already has its own `tHtml()`? Set `htmlFunctions` in the [config file](#config-file).
+
+---
+
+## Live preview
+
+The dashboard can show the real website while an editor types, before anything is published.
+
+| Website | What to do |
+| --- | --- |
+| React, Next.js | Nothing: `<ContentProvider>` starts it. Texts from `useT`, `useTHtml` and `useImg` update. |
+| Astro | Add the script below to the layout. Texts from `tHtml()` and photos with `data-connect-photo` update. |
+| Next.js server components | As for Astro, but `<ContentProvider>` in the layout is enough to start it. |
+
+```astro
+<script>
+  import { startPreview } from '@evolving-connect/content/preview';
+  startPreview();
+</script>
+```
+
+Good to know:
+
+- Visitors are not affected. It only starts inside a frame, only accepts messages from the
+  Evolving Connect dashboard, and never saves anything. Dashboards on another address: pass
+  `startPreview({ dashboards: ["https://dashboard.example.com"] })` or
+  `<ContentProvider preview={["https://dashboard.example.com"]}>`. `preview={false}` turns it off.
+- The website's domain must be set in Evolving Connect and use `https`.
+- The website must allow the dashboard to frame it. If it sends `X-Frame-Options`, remove that header
+  and send `Content-Security-Policy: frame-ancestors 'self' https://evolvingconnect.com https://www.evolvingconnect.com`.
+- The dashboard opens the page named by the first part of the key: `services.intro.title` opens
+  `/services`; `home.` and `shared.` open `/`. When the address differs, editors can click
+  through to the page inside the preview.
+- Words shown with plain `t()` in Astro and server components do not update. Use `tHtml()`.
+- A website that never answers gets the dashboard's simple preview instead.
 
 ---
 
@@ -620,6 +696,7 @@ connect-content pull --out <file>    Save published texts as JSON for static bui
 | `--locale <tag>` | pull | Language to save, such as `en` or `ar` |
 | `--out <file>` | pull | Where to write the JSON |
 | `--images-out <file>` | pull | Also write the published images to this file |
+| `--formatted-out <file>` | pull | Also write the styling of the texts to this file |
 | `--required` | sync, pull | Fail instead of warning when the token is missing or the API is unreachable |
 | `--dry-run` | sync | Print what would be sent, send nothing |
 
@@ -683,6 +760,7 @@ Optional `connect-content.config.json` in the website folder:
 | `rebuildOnPublish` | `false` when the website shows published texts without a rebuild (Next.js, browser loading). Publishing texts then does not fire the deploy hook. Built-in sections and SEO still do. | Unchanged; a website that never set it rebuilds on every publish. |
 | `sectionOrder` | Sections in the order editors should see them, such as `["home.hero", "home.about", "home.contact"]`. An entry also matches the sections below it (`"home"` matches `home.hero`). Unlisted sections follow in code order. | Code order: where each section's first `t()` appears. |
 | `functions` | Names of the text function | `["t"]`. Change it if the website already uses a `t()` from a translation library, for example `["ct"]`, and import ours under that name. |
+| `htmlFunctions` | Names of the function that returns styled HTML | `["tHtml"]`. Use `[]` to read none. |
 | `imageFunctions` | Names of the image function | `["img"]`. Use `[]` to read no images. |
 
 **Never put the sync token in this file.**
@@ -698,11 +776,12 @@ From `@evolving-connect/content`:
 
 | Function | Returns | Use |
 | --- | --- | --- |
-| `loadContent(config?)` | `Promise<{ texts, t, images, img }>` | Load published texts and images and get a ready `t` and `img`. Never throws: on failure, both return the defaults. |
-| `loadPublished(config?)` | `Promise<{ texts, images }>` | Both maps from one request. Never throws. |
+| `loadContent(config?)` | `Promise<{ texts, t, formatted, tHtml, images, img }>` | Load published texts, styling and images and get a ready `t`, `tHtml` and `img`. Never throws: on failure, both return the defaults. |
+| `loadPublished(config?)` | `Promise<{ texts, formatted, images }>` | All maps from one request. Never throws. |
 | `loadTexts(config?)` | `Promise<Texts>` | The texts only. Never throws; returns `{}` on failure. |
 | `fetchTexts(config?)` | `Promise<Texts>` | Like `loadTexts`, but throws on failure, for code that wants to handle errors itself. |
 | `createT(texts)` | `t` | Builds `t` from texts you already have. |
+| `createTHtml(texts, formatted)` | `tHtml` | Builds `tHtml` from texts and styling you already have. |
 | `createImg(images)` | `img` | Builds `img` from images you already have. |
 | `textsUrl(config?)` | `string` | The public URL the texts are read from. |
 | `keyProblem(key)` | `string \| null` | Why a key is invalid, or `null`. |
@@ -724,7 +803,11 @@ From `@evolving-connect/content/react`:
 | --- | --- |
 | `<ContentProvider texts={texts} images={images}>` | Makes texts, and images when given, available to the components inside it. |
 | `useT()` | Returns `t` for the nearest provider. Without a provider, every text shows its default. |
+| `useTHtml()` | Returns `tHtml` for the nearest provider. |
 | `useImg()` | Returns `img` for the nearest provider. |
+| `<StyledText html={tHtml(...)} />` | Shows the HTML from `tHtml()` inside an element. |
+
+From `@evolving-connect/content/preview`: `startPreview(options?)`, see [Live preview](#live-preview).
 
 Behaviour of `t`: it returns the published text when there is one and it is not empty, otherwise
 the default.
@@ -758,7 +841,6 @@ Not supported yet:
   Each item currently needs its own keys in the code.
 - **Galleries.** Each image is one fixed place, written in the code with `img()`.
 - **New pages or sections from the dashboard.** These come from the code.
-- **Live preview** of drafts on the real website.
 
 Other limits: 5,000 texts per website, 160 characters per key, 20,000 characters per text.
 
@@ -799,3 +881,10 @@ npm run build     # compiles src/ to dist/
 
 Use a new minor version (0.2.0) for new features and a patch (0.1.1) for fixes. Note any change
 that needs website code changes under a **Breaking** heading in the changelog.
+
+---
+
+## License
+
+You may use this package only to connect a website or app to Evolving Connect. See [LICENSE](LICENSE).
+The fonts have their own license: [fonts/LICENSE.txt](fonts/LICENSE.txt).

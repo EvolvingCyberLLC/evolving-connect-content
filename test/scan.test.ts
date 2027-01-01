@@ -222,4 +222,10 @@ describe('img()', () => {
     const merged = mergeResults([scan('t("a.b.c", "/x.webp")'), scan('img("a.b.c", "/x.webp", { alt: "" })')]);
     expect(merged.errors).toHaveLength(1);
   });
+
+  it('reads tHtml() like t(), unless the website turns it off', () => {
+    const source = 'tHtml("home.hero.title", "Welcome", { max: 60 }); t("home.hero.title", "Welcome", { max: 60 });';
+    expect(scanSource(source, 'a.tsx').texts.map((text) => text.key)).toEqual(['home.hero.title', 'home.hero.title']);
+    expect(scanSource(source, 'a.tsx', { htmlFunctions: [] }).texts).toHaveLength(1);
+  });
 });

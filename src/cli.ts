@@ -22,6 +22,7 @@ Options:
   --dry-run          sync: show what would be sent without sending it
   --out <file>       pull: where to write the texts
   --images-out <file>  pull: also write the published images here
+  --formatted-out <file>  pull: also write the styling of the texts here
 
 Environment:
   CONNECT_CONTENT_SYNC_TOKEN   Sync token from the dashboard (sync only; keep it secret)
@@ -31,7 +32,7 @@ Environment:
 Config (optional): connect-content.config.json in the website folder
   { "apiUrl": "https://api.example.com", "siteKey": "main-website",
     "include": ["src"], "exclude": ["stories"], "functions": ["t"],
-    "imageFunctions": ["img"],
+    "htmlFunctions": ["tHtml"], "imageFunctions": ["img"],
     "hideBuiltInSections": ["hero"],
     "copyBuiltInValues": { "hero.subtitle": "home.hero.subtitle" },
     "renamedKeys": { "home.contact.email": "shared.contact.email" },
@@ -42,6 +43,7 @@ interface Config {
   include?: string[];
   exclude?: string[];
   functions?: string[];
+  htmlFunctions?: string[];
   imageFunctions?: string[];
   /** Used when no flag or environment variable gives one. Not secret, so safe to commit. */
   apiUrl?: string;
@@ -167,6 +169,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
         locale: { type: 'string' },
         out: { type: 'string' },
         'images-out': { type: 'string' },
+        'formatted-out': { type: 'string' },
         required: { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -204,7 +207,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     switch (command) {
       case 'scan': return scan(root, io);
       case 'sync': return await sync(root, apiUrl, siteKey, values.required, values['dry-run'], io);
-      case 'pull': return await pull(root, apiUrl, siteKey, locale, values.out, values['images-out'], values.required, io);
+      case 'pull': return await pull(root, apiUrl, siteKey, locale, values.out, values['images-out'], values['formatted-out'], values.required, io);
       default:
         io.error(`Unknown command '${command}'.\n`);
         io.error(HELP);
@@ -219,7 +222,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
 
 function scanRoot(root: string): ScanResult {
   const config = readConfig(root);
-  return scanFiles({ root, include: config.include, exclude: config.exclude, functions: config.functions, imageFunctions: config.imageFunctions });
+  return scanFiles({ root, include: config.include, exclude: config.exclude, functions: config.functions, htmlFunctions: config.htmlFunctions, imageFunctions: config.imageFunctions });
 }
 
 function scan(root: string, io: Io): number {
@@ -435,6 +438,7 @@ async function pull(
   locale: string | undefined,
   out: string | undefined,
   imagesOut: string | undefined,
+  formattedOut: string | undefined,
   required: boolean,
   io: Io,
 ): Promise<number> {
@@ -448,12 +452,16 @@ async function pull(
     writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
   };
   try {
-    const { texts, images } = await fetchPublished({ apiUrl, siteKey, locale, timeoutMs: 15_000 });
+    const { texts, formatted, images } = await fetchPublished({ apiUrl, siteKey, locale, timeoutMs: 15_000 });
     save(out, texts);
     io.log(`Saved ${Object.keys(texts).length} published text(s) to ${out}.`);
     if (imagesOut) {
       save(imagesOut, images);
       io.log(`Saved ${Object.keys(images).length} published image(s) to ${imagesOut}.`);
+    }
+    if (formattedOut) {
+      save(formattedOut, formatted);
+      io.log(`Saved the styling of ${Object.keys(formatted).length} text(s) to ${formattedOut}.`);
     }
     return 0;
   } catch (error) {
@@ -462,7 +470,7 @@ async function pull(
       io.error(message);
       return 1;
     }
-    for (const [file, what] of [[out, 'texts'], [imagesOut, 'images']]) {
+    for (const [file, what] of [[out, 'texts'], [imagesOut, 'images'], [formattedOut, 'styles']]) {
       if (!file) continue;
       if (existsSync(resolve(root, file))) {
         io.error(`warning ${message}. Keeping the existing ${file}.`);

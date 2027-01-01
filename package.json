@@ -1,9 +1,9 @@
 {
   "name": "@evolving-connect/content",
-  "version": "0.5.0",
-  "description": "Editable website texts from Evolving Connect: t() for React, Next.js and Astro, plus a build CLI that registers keys.",
+  "version": "0.6.0",
+  "description": "Editable website texts from Evolving Connect: t() for React, Next.js and Astro, styling, live preview, plus a build CLI that registers keys.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "engines": {
     "node": ">=18.17"
@@ -16,13 +16,20 @@
     "./react": {
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
-    }
+    },
+    "./preview": {
+      "types": "./dist/preview.d.ts",
+      "import": "./dist/preview.js"
+    },
+    "./fonts.css": "./fonts.css"
   },
   "bin": {
     "connect-content": "./dist/bin.js"
   },
   "files": [
     "dist",
+    "fonts.css",
+    "fonts",
     "README.md"
   ],
   "scripts": {
@@ -42,8 +49,14 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "happy-dom": "^20.0.0",
     "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
-  }
+  },
+  "sideEffects": [
+    "*.css"
+  ]
 }

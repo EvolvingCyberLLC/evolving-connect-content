@@ -2,6 +2,21 @@
 
 All notable changes to this package. Websites pin a version tag, so read this before updating.
 
+## 0.6.0 (2027-01-01)
+
+- New `tHtml(key, default)`: like `t()`, but returns HTML with the editor's styling (bold, italic,
+  underline, strikethrough, new lines, font, size, color). In React use `useTHtml()` with
+  `<StyledText>`, after passing `formatted` to `ContentProvider`. `pull --formatted-out <file>` saves it.
+- New live preview: the dashboard shows unpublished texts and photos on the real website.
+  `ContentProvider` starts it by itself; Astro websites call `startPreview()` from
+  `@evolving-connect/content/preview`. Visitors are not affected.
+- New `@evolving-connect/content/fonts.css` with the fonts editors can choose.
+- `img()` also returns `key`, for `data-connect-photo`.
+- `scan` and `sync` now read calls to `tHtml(...)`. A website with its own function of that name sets
+  `htmlFunctions` in the config file, for example `[]`.
+- New [license](LICENSE): the package may be used only to connect a website or app to Evolving Connect.
+- Websites that change nothing else keep working as before.
+
 ## 0.5.0 (2026-12-27)
 
 - New `img(key, defaultUrl, { alt })`: makes an image editable in the dashboard. `loadContent`

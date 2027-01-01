@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createImg, createT, keyProblem, loadContent, textsUrl } from '../src/index.js';
+import { createImg, createT, createTHtml, keyProblem, loadContent, textsUrl } from '../src/index.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,14 +23,32 @@ describe('createT', () => {
   });
 });
 
+describe('createTHtml', () => {
+  const words = (html: string) => html.replace(/<!--.*?-->/g, '');
+
+  it('returns the styling, or the plain text made safe', () => {
+    const tHtml = createTHtml({ 'a.b.c': 'Bold', 'a.b.d': '<script>x</script>\nNew & "line"' }, { 'a.b.c': '<strong>Bold</strong>' });
+    expect(tHtml('a.b.c', 'Default')).toBe('<!--connect:a.b.c--><strong>Bold</strong><!--/connect-->');
+    expect(words(tHtml('a.b.d', 'Default'))).toBe('&lt;script&gt;x&lt;/script&gt;<br>New &amp; &quot;line&quot;');
+    expect(words(tHtml('a.b.e', 'Q & A'))).toBe('Q &amp; A');
+    expect(words(tHtml('a.b.f', '<p>Rich</p>', { type: 'rich' }))).toBe('<p>Rich</p>');
+  });
+
+  it('shrinks large sizes on phones and keeps small ones', () => {
+    const style = (size: string) => words(createTHtml({ 'a.b.c': 'x' }, { 'a.b.c': `<span style="font-size:${size}">x</span>` })('a.b.c', ''));
+    expect(style('72px')).toContain('font-size:min(72px, 12vw)');
+    expect(style('24px')).toContain('font-size:24px');
+  });
+});
+
 describe('createImg', () => {
   const published = { 'home.hero.photo': { url: 'https://api.example.com/media/a.webp', alt: 'Roses' } };
 
   it('prefers the published image and falls back to the default', () => {
     const img = createImg(published);
-    expect(img('home.hero.photo', '/a.webp', { alt: 'Old' })).toEqual(published['home.hero.photo']);
-    expect(img('home.about.photo', '/b.webp', { alt: 'Studio' })).toEqual({ url: '/b.webp', alt: 'Studio' });
-    expect(createImg(undefined)('constructor', '/b.webp', { alt: '' })).toEqual({ url: '/b.webp', alt: '' });
+    expect(img('home.hero.photo', '/a.webp', { alt: 'Old' })).toEqual({ ...published['home.hero.photo'], key: 'home.hero.photo' });
+    expect(img('home.about.photo', '/b.webp', { alt: 'Studio' })).toEqual({ url: '/b.webp', alt: 'Studio', key: 'home.about.photo' });
+    expect(createImg(undefined)('constructor', '/b.webp', { alt: '' })).toEqual({ url: '/b.webp', alt: '', key: 'constructor' });
   });
 
   it("never describes a published image with the default's words", () => {
@@ -79,7 +97,7 @@ describe('loadContent', () => {
     const { img, images } = await loadContent({ apiUrl: 'https://api.example.com', siteKey: 'acme' });
 
     expect(images).toEqual({ 'a.b.c': { url: '/x.webp', alt: '' } });
-    expect(img('a.b.d', '/d.webp', { alt: 'D' })).toEqual({ url: '/d.webp', alt: 'D' });
+    expect(img('a.b.d', '/d.webp', { alt: 'D' })).toEqual({ url: '/d.webp', alt: 'D', key: 'a.b.d' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
